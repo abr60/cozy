@@ -23,7 +23,7 @@ if [[ -n "$ACTIVE" ]]; then
     sleep 0.5
 fi
 
-if ! sudo test -f "$WG_DIR/$TARGET.conf"; then
+if [[ ! -f "$WG_DIR/$TARGET.conf" ]]; then
     notify-send "Cozy VPN" "Config not found: $TARGET.conf"
     exit 1
 fi

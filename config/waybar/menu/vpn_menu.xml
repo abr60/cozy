@@ -10,7 +10,7 @@
     <child><object class="GtkMenuItem" id="vpn_no"><property name="label">󰖂  no</property></object></child>
     <child><object class="GtkMenuItem" id="vpn_pl"><property name="label">󰖂  pl</property></object></child>
     <child><object class="GtkMenuItem" id="vpn_ro"><property name="label">󰖂  ro</property></object></child>
-    <child><object class="GtkMenuItem" id="vpn_sg"><property name="label">󰖂  sg</property></object></child>
+    <child><object class="GtkMenuItem" id="vpn_sg"><property name="label">󰖂  sg ✓</property></object></child>
     <child><object class="GtkMenuItem" id="vpn_us"><property name="label">󰖂  us</property></object></child>
 
     <child><object class="GtkSeparatorMenuItem"/></child>

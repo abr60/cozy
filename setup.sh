@@ -45,6 +45,7 @@ gum style \
     "  • Install core packages via pacman and yay" \
     "  • Set up fonts, binaries, and desktop apps" \
     "  • Configure system settings and services" \
+    "  • Set up WireGuard VPN (sudoers, configs, DNS)" \
     "  • Set up Ly, Plymouth, and Limine" \
     "  • Change your default shell to Zsh"
 
@@ -139,6 +140,7 @@ run_step "hardware/recover-monitor.sh"    "Monitor recovery"                fals
 
 # ── Services ──────────────────────────────────────────────────────────────────
 run_step "services/all.sh"    "services"                 false
+run_step "extras/vpn.sh" "WireGuard VPN setup"          false
 run_step "hardware/battery-low-hook.sh" "Low-battery hook" false
 run_step "hardware/battery-saver.sh"    "Battery saver" false
 run_step "hardware/keyboard-idle.sh"    "Keyboard idle" false

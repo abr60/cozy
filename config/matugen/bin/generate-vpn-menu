@@ -10,8 +10,8 @@ mkdir -p "$(dirname "$OUTPUT")"
 STATE_FILE="/tmp/.cozy-vpn-active"
 ACTIVE=$(cat "$STATE_FILE" 2>/dev/null || echo "")
 
-# Scan configs (needs sudo read access — covered by sudoers rule)
-mapfile -t CONFS < <(sudo bash -c "ls $WG_DIR/*.conf 2>/dev/null" | sort | xargs -I{} basename {} .conf)
+# /etc/wireguard is 755 so names are listable without root; files stay 600.
+mapfile -t CONFS < <(for f in "$WG_DIR"/*.conf; do [[ -f "$f" ]] && basename "$f" .conf; done | sort)
 
 # ─── Begin XML ────────────────────────────────────────────────────────────────
 cat > "$OUTPUT" << 'XMLHEAD'
