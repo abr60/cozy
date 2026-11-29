@@ -20,14 +20,29 @@ pkg_add() {
 HAS_INTEL=false
 HAS_AMD=false
 HAS_NVIDIA=false
+SETUP_FAILED=false
 
-lspci | grep -iE '(VGA|Display|3D)' | while read -r line; do
-    echo "  Detected: $line"
-done
+if ! command -v lspci &>/dev/null; then
+    warn "lspci not found (install pciutils) — skipping GPU detection"
+    exit 0
+fi
 
-lspci | grep -iE '(VGA|Display|3D).*Intel'  &>/dev/null && HAS_INTEL=true
-lspci | grep -iE '(VGA|Display|3D).*AMD'    &>/dev/null && HAS_AMD=true
-lspci | grep -iE '(VGA|Display|3D).*NVIDIA' &>/dev/null && HAS_NVIDIA=true
+GPU_INFO=$(lspci 2>/dev/null) || GPU_INFO=""
+if [[ -z "$GPU_INFO" ]]; then
+    warn "Could not read PCI device list — skipping GPU detection"
+    exit 0
+fi
+
+GPU_CARDS=$(grep -iE '(VGA|Display|3D)' <<< "$GPU_INFO" || true)
+if [[ -n "$GPU_CARDS" ]]; then
+    while IFS= read -r line; do
+        [[ -n "$line" ]] && echo "  Detected: $line"
+    done <<< "$GPU_CARDS"
+fi
+
+grep -iqE '(VGA|Display|3D).*Intel'  <<< "$GPU_CARDS" && HAS_INTEL=true
+grep -iqE '(VGA|Display|3D).*AMD'    <<< "$GPU_CARDS" && HAS_AMD=true
+grep -iqE '(VGA|Display|3D).*NVIDIA' <<< "$GPU_CARDS" && HAS_NVIDIA=true
 
 # ─── Vulkan ───────────────────────────────────────────────────────────────────
 section "Vulkan Drivers"
@@ -79,85 +94,108 @@ fi
 section "NVIDIA Drivers"
 
 if $HAS_NVIDIA; then
-    # Detect kernel and get headers package
-    KERNEL=$(pacman -Qqs '^linux(-zen|-lts|-hardened)?$' | head -1)
-    KERNEL_HEADERS="${KERNEL}-headers"
+    # Resolve and validate headers before deriving any NVIDIA package names.
+    # A missing/renamed headers package would otherwise produce "-headers"
+    # and break the DKMS install with a confusing pacman error.
+    KERNEL_PKG=$(pacman -Qqs '^linux(-zen|-lts|-hardened)?$' 2>/dev/null | head -1 || true)
+    [[ -n "$KERNEL_PKG" ]] || KERNEL_PKG="linux"
+    KERNEL_HEADERS="${KERNEL_PKG}-headers"
 
-    # Detect GSP firmware support (Turing+ = RTX 20xx and newer)
-    # GSP-capable cards have device IDs >= 0x1e00
-    NVIDIA_ID=$(lspci -nn | grep -i nvidia | grep -oP '10de:\K[0-9a-f]+' | head -1 || true)
-    GSP_SUPPORTED=false
-
-    if [[ -n "$NVIDIA_ID" ]]; then
-        # Turing (1e00+), Ampere (2200+), Ada (2600+), Hopper (2300+)
-        if (( 16#$NVIDIA_ID >= 16#1e00 )); then
-            GSP_SUPPORTED=true
-        fi
-    fi
-
-    if $GSP_SUPPORTED; then
-        msg "NVIDIA Turing+ detected — installing open kernel modules"
-        NVIDIA_PKGS=(
-            "$KERNEL_HEADERS"
-            nvidia-open-dkms
-            nvidia-utils
-            lib32-nvidia-utils
-            libva-nvidia-driver
-        )
-        GPU_ARCH="turing_plus"
+    if ! pacman -Si "$KERNEL_HEADERS" &>/dev/null && ! is_installed "$KERNEL_HEADERS"; then
+        warn "Kernel headers package '$KERNEL_HEADERS' is unavailable — skipping NVIDIA DKMS setup"
+        SETUP_FAILED=true
     else
-        msg "NVIDIA Maxwell/Pascal/Volta detected — installing proprietary modules"
-        NVIDIA_PKGS=(
-            "$KERNEL_HEADERS"
-            nvidia-dkms
-            nvidia-utils
-            lib32-nvidia-utils
-        )
-        GPU_ARCH="legacy"
-    fi
+        ok "Using kernel headers package: $KERNEL_HEADERS"
 
-    pkg_add "${NVIDIA_PKGS[@]}"
-    ok "NVIDIA packages installed"
+        # Detect GSP firmware support (Turing+ = RTX 20xx and newer)
+        # GSP-capable cards have device IDs >= 0x1e00
+        NVIDIA_ID=$(grep -i nvidia <<< "$GPU_INFO" | grep -oP '10de:\K[0-9a-f]+' | head -1 || true)
+        GSP_SUPPORTED=false
 
-    # Early KMS modprobe config
-    sudo tee /etc/modprobe.d/nvidia.conf > /dev/null << 'MODPROBE'
+        if [[ -n "$NVIDIA_ID" ]]; then
+            # Turing (1e00+), Ampere (2200+), Ada (2600+), Hopper (2300+)
+            if (( 16#$NVIDIA_ID >= 16#1e00 )); then
+                GSP_SUPPORTED=true
+            fi
+        fi
+
+        if $GSP_SUPPORTED; then
+            msg "NVIDIA Turing+ detected — installing open kernel modules"
+            NVIDIA_PKGS=(
+                "$KERNEL_HEADERS"
+                nvidia-open-dkms
+                nvidia-utils
+                lib32-nvidia-utils
+                libva-nvidia-driver
+            )
+            GPU_ARCH="turing_plus"
+        else
+            msg "NVIDIA Maxwell/Pascal/Volta detected — installing proprietary modules"
+            NVIDIA_PKGS=(
+                "$KERNEL_HEADERS"
+                nvidia-dkms
+                nvidia-utils
+                lib32-nvidia-utils
+            )
+            GPU_ARCH="legacy"
+        fi
+
+        if pkg_add "${NVIDIA_PKGS[@]}"; then
+            ok "NVIDIA packages installed"
+        else
+            err "NVIDIA package installation failed"
+            SETUP_FAILED=true
+        fi
+
+        # Early KMS modprobe config
+        sudo tee /etc/modprobe.d/nvidia.conf > /dev/null << 'MODPROBE'
 options nvidia_drm modeset=1
 MODPROBE
-    ok "NVIDIA modprobe config written"
+        ok "NVIDIA modprobe config written"
 
-    # mkinitcpio early loading
-    sudo mkdir -p /etc/mkinitcpio.conf.d
-    sudo tee /etc/mkinitcpio.conf.d/nvidia.conf > /dev/null << 'MKINIT'
+        # mkinitcpio early loading
+        sudo mkdir -p /etc/mkinitcpio.conf.d
+        sudo tee /etc/mkinitcpio.conf.d/nvidia.conf > /dev/null << 'MKINIT'
 MODULES+=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)
 MKINIT
-    ok "NVIDIA mkinitcpio config written"
+        ok "NVIDIA mkinitcpio config written"
 
-    # Rebuild initramfs
-    msg "Rebuilding initramfs..."
-    sudo mkinitcpio -P && ok "Initramfs rebuilt" || warn "mkinitcpio failed — run manually"
+        # Rebuild initramfs
+        msg "Rebuilding initramfs..."
+        if sudo mkinitcpio -P; then
+            ok "Initramfs rebuilt"
+        else
+            warn "mkinitcpio failed — run manually"
+            SETUP_FAILED=true
+        fi
 
-    # Hyprland env vars (machine-local overrides, loaded via pcall in hyprland.lua)
-    ENVS_LOCAL="$HOME/.config/hypr/envs.local.lua"
-    mkdir -p "$HOME/.config/hypr"
-    if ! grep -q 'NVIDIA' "$ENVS_LOCAL" 2>/dev/null; then
-        if [[ "$GPU_ARCH" == "turing_plus" ]]; then
-            cat >> "$ENVS_LOCAL" << 'ENVEOF'
+        # Hyprland env vars (machine-local overrides, loaded via pcall in hyprland.lua)
+        ENVS_LOCAL="$HOME/.config/hypr/envs.local.lua"
+        mkdir -p "$HOME/.config/hypr"
+        if ! grep -q 'NVIDIA' "$ENVS_LOCAL" 2>/dev/null; then
+            if [[ "$GPU_ARCH" == "turing_plus" ]]; then
+                cat >> "$ENVS_LOCAL" << 'ENVEOF'
 -- NVIDIA (Turing+ with GSP firmware)
 hl.env("NVD_BACKEND", "direct")
 hl.env("LIBVA_DRIVER_NAME", "nvidia")
 hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
 ENVEOF
-        else
-            cat >> "$ENVS_LOCAL" << 'ENVEOF'
+            else
+                cat >> "$ENVS_LOCAL" << 'ENVEOF'
 -- NVIDIA (Maxwell/Pascal/Volta)
 hl.env("NVD_BACKEND", "egl")
 hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
 ENVEOF
+            fi
+            ok "NVIDIA environment vars added to envs.local.lua"
         fi
-        ok "NVIDIA environment vars added to envs.local.lua"
     fi
 else
     warn "No NVIDIA GPU detected — skipping"
 fi
 
+if $SETUP_FAILED; then
+    err "GPU driver setup finished with errors — review the output above"
+    exit 1
+fi
 ok "GPU driver setup complete"

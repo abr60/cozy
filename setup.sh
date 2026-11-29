@@ -14,11 +14,33 @@ LEGACY_COZY_DIR="$HOME/.local/share/Cozy"
 export INSTALL_DIR="$DOTS_DIR/install"
 
 source "$INSTALL_DIR/lib/helpers.sh"
+source "$INSTALL_DIR/lib/backup.sh"
 
 # ==========================================
-# 1. DEPENDENCY CHECK
+# 1. PLAIN-TEXT PREFLIGHT (before any package install)
 # ==========================================
-ensure_installed gum
+printf '%s\n' "WARNING: SYSTEM MODIFICATION"
+echo "This script will make changes to your system:"
+echo "  • Symlink dotfiles into ~/.config via Stow"
+echo "  • Install core packages via pacman and yay"
+echo "  • Set up fonts, binaries, and desktop apps"
+echo "  • Configure system settings and services"
+echo "  • Set up WireGuard VPN (sudoers, configs, DNS)"
+echo "  • Set up Ly, Plymouth, and Limine"
+echo "  • Change your default shell to Zsh"
+echo ""
+echo "Optional steps (GPU drivers, plugins, wallpapers, Git identity, Howdy,"
+echo "Spicetify etc.) are set up separately by post-install.sh."
+echo ""
+echo "A missing dependency (gum) is installed with sudo pacman."
+if ! read -rp "Proceed and install missing dependencies? [y/N] " reply; then
+    echo ""
+    msg "Aborted."
+    exit 0
+fi
+[[ "$reply" =~ ^[Yy]$ ]] || { msg "Aborted."; exit 0; }
+
+ensure_installed gum || die "gum is required for setup"
 
 # ==========================================
 # 2. SPLASH — colored, centered logo
@@ -29,51 +51,24 @@ printf "\e]P0$C_TTY_BG"
 print_logo
 
 # ==========================================
-# 3. WARNING & CONFIRMATION
+# 3. LINK COZY AND KEEP THE COZY COMPATIBILITY PATH
 # ==========================================
-gum style \
-    --foreground "$C_ERROR" --border-foreground "$C_ERROR" --border double \
-    --align center --width "$TERM_WIDTH" --padding "0 1" \
-    "WARNING: SYSTEM MODIFICATION" \
-    "This script will make changes to your system."
+if ! init_backup_session; then
+    warn "Backup session could not be initialized — continuing without backups"
+fi
 
-echo ""
-gum style \
-    --foreground "$C_ACCENT" \
-    --padding "0 0 0 $PADDING_LEFT" \
-    "  • Symlink dotfiles into ~/.config via Stow" \
-    "  • Install core packages via pacman and yay" \
-    "  • Set up fonts, binaries, and desktop apps" \
-    "  • Configure system settings and services" \
-    "  • Set up WireGuard VPN (sudoers, configs, DNS)" \
-    "  • Set up Ly, Plymouth, and Limine" \
-    "  • Change your default shell to Zsh"
-
-echo ""
-gum style \
-    --foreground "$C_MUTED" \
-    --padding "0 0 0 $PADDING_LEFT" \
-    "  Optional steps (GPU drivers, plugins, wallpapers," \
-    "  Git identity, Howdy, Spicetify etc.) run on first login."
-
-echo ""
-gum confirm "Proceed?" || { msg "Aborted."; exit 0; }
-
-# ==========================================
-# 4. LINK COZY AND KEEP THE COZY COMPATIBILITY PATH
-# ==========================================
 msg "Linking Cozy to $COZY_PATH..."
 mkdir -p "$(dirname "$COZY_PATH")"
-if [[ -d "$COZY_PATH" && ! -L "$COZY_PATH" ]]; then
-    die "$COZY_PATH exists as a directory; move it before linking Cozy"
+if [[ -e "$COZY_PATH" && ! -L "$COZY_PATH" ]]; then
+    die "$COZY_PATH exists (directory or file); move it before linking Cozy"
 fi
 if [[ "$COZY_PATH" != "$DOTS_DIR" ]]; then
     # Relative target keeps the link valid if the home directory moves.
     ln -sfnT --relative "$DOTS_DIR" "$COZY_PATH"
 fi
 if [[ "$LEGACY_COZY_DIR" != "$COZY_PATH" ]]; then
-    if [[ -d "$LEGACY_COZY_DIR" && ! -L "$LEGACY_COZY_DIR" ]]; then
-        warn "Leaving existing Cozy directory untouched: $LEGACY_COZY_DIR"
+    if [[ -e "$LEGACY_COZY_DIR" && ! -L "$LEGACY_COZY_DIR" ]]; then
+        warn "Leaving existing Cozy path untouched: $LEGACY_COZY_DIR"
     else
         ln -sfnT --relative "$DOTS_DIR" "$LEGACY_COZY_DIR"
     fi
@@ -82,7 +77,7 @@ mkdir -p "$HOME/.local/state/Cozy/toggles/hypr"
 ok "Cozy linked; legacy Cozy alias retained when safe"
 
 # ==========================================
-# 5. MAKE ALL SCRIPTS EXECUTABLE
+# 4. MAKE ALL SCRIPTS EXECUTABLE
 # ==========================================
 msg "Setting permissions..."
 find "$DOTS_DIR" -type f \( \
@@ -95,7 +90,7 @@ chmod +x "$DOTS_DIR/setup.sh" "$DOTS_DIR/update.sh" "$DOTS_DIR/post-install.sh"
 ok "Permissions set"
 
 # ==========================================
-# 6. RUN INSTALL STEPS
+# 5. RUN INSTALL STEPS
 # ==========================================
 START_TIME=$SECONDS
 
@@ -103,57 +98,51 @@ START_TIME=$SECONDS
 run_step "packaging/packages"             "Installing core packages"        true
 
 # ── Shell ─────────────────────────────────────────────────────────────────────
-run_step "config/zsh.sh"                  "Setting up Zsh"                  false
+run_step "config/zsh.sh"                  "Setting up Zsh"                  false || true
 
 # ── Configs & dotfiles ────────────────────────────────────────────────────────
 run_step "config/dotfiles.sh"             "Symlinking config files"         true
 
-echo ""
-section "Cleaning plugin configs"
-if [[ -f "$INSTALL_DIR/extras/plugins.sh" ]]; then
-    bash "$INSTALL_DIR/extras/plugins.sh" --clean
-else
-    warn "plugins.sh not found — skipping"
-fi
+run_step "extras/plugins.sh" "Cleaning plugin configs" false "" --clean || true
 
-run_step "config/applications.sh"         "Setting up applications"         false
+run_step "config/applications.sh"         "Setting up applications"         false || true
 
 # ── System tweaks ─────────────────────────────────────────────────────────────
-run_step "system/fd-limit.sh"             "File descriptor limits"          false
-run_step "system/file-watchers.sh"        "File watchers"                   false
-run_step "system/sudo-tries.sh"           "Sudo tries"                      false
-run_step "system/input-group.sh"          "Input group"                     false
-run_step "system/ssh-flakiness.sh"        "SSH flakiness fix"               false
-run_step "system/network.sh"              "Network config"                  false
-run_step "system/user-dirs.sh"            "User directories"                false
-run_step "system/firewall.sh"             "Firewall"                        false
-run_step "system/mimetypes.sh"            "Default apps"                    false
+run_step "system/fd-limit.sh"             "File descriptor limits"          false || true
+run_step "system/file-watchers.sh"        "File watchers"                   false || true
+run_step "system/sudo-tries.sh"           "Sudo tries"                      false || true
+run_step "system/input-group.sh"          "Input group"                     false || true
+run_step "system/ssh-flakiness.sh"        "SSH flakiness fix"               false || true
+run_step "system/network.sh"              "Network config"                  false || true
+run_step "system/user-dirs.sh"            "User directories"                false || true
+run_step "system/firewall.sh"             "Firewall"                        false || true
+run_step "system/mimetypes.sh"            "Default apps"                    false || true
 
 # ── Hardware ──────────────────────────────────────────────────────────────────
-run_step "hardware/bluetooth.sh"          "Bluetooth"                       false
-run_step "hardware/wifi-powersave.sh"     "WiFi powersave"                  false
-run_step "system/battery-timer.sh"        "Battery / screen-time timer"     false
-run_step "hardware/fast-shutdown.sh"      "Fast shutdown"                   false
-run_step "hardware/unmount-fuse.sh"       "FUSE unmount hook"               false
-run_step "hardware/swayosd.sh"            "SwayOSD"                         false
-run_step "hardware/recover-monitor.sh"    "Monitor recovery"                false
+run_step "hardware/bluetooth.sh"          "Bluetooth"                       false || true
+run_step "hardware/wifi-powersave.sh"     "WiFi powersave"                  false || true
+run_step "system/battery-timer.sh"        "Battery / screen-time timer"     false || true
+run_step "hardware/fast-shutdown.sh"      "Fast shutdown"                   false || true
+run_step "hardware/unmount-fuse.sh"       "FUSE unmount hook"               false || true
+run_step "hardware/swayosd.sh"            "SwayOSD"                         false || true
+run_step "hardware/recover-monitor.sh"    "Monitor recovery"                false || true
 
 # ── Services ──────────────────────────────────────────────────────────────────
-run_step "services/all.sh"    "services"                 false
-run_step "extras/vpn.sh" "WireGuard VPN setup"          false
-run_step "hardware/battery-low-hook.sh" "Low-battery hook" false
-run_step "hardware/battery-saver.sh"    "Battery saver" false
-run_step "hardware/keyboard-idle.sh"    "Keyboard idle" false
+run_step "services/all.sh"    "services"                 false || true
+run_step "extras/vpn.sh" "WireGuard VPN setup"          false || true
+run_step "hardware/battery-low-hook.sh" "Low-battery hook" false || true
+run_step "hardware/battery-saver.sh"    "Battery saver" false || true
+run_step "hardware/keyboard-idle.sh"    "Keyboard idle" false || true
 
 # ── Login / Boot Stack ────────────────────────────────────────────────────────
-run_step "login/ly.sh"                    "Ly display manager"              false
+run_step "login/ly.sh"                    "Ly display manager"              false || true
 run_step "login/limine.sh"                "Limine bootloader"               true
 run_step "login/plymouth.sh"              "Plymouth"                        true
-run_step "system/acpi-loglevel.sh"        "ACPI console log level"          false
-run_step "login/agents.sh"                "Agent skills and instructions"    false
+run_step "system/acpi-loglevel.sh"        "ACPI console log level"          false || true
+run_step "login/agents.sh"                "Agent skills and instructions"    false || true
 
 # ==========================================
-# 7. DONE
+# 6. DONE
 # ==========================================
 DURATION=$(( SECONDS - START_TIME ))
 echo ""
@@ -167,9 +156,14 @@ echo ""
 gum style \
     --foreground "$C_TEAL" \
     --padding "0 0 0 $PADDING_LEFT" \
-    "  Post-install wizard runs on first login." \
+    "  Run the post-install wizard after login:" \
+    "  bash \"$COZY_PATH/post-install.sh\"" \
     "  Git, timezone, plugins, wallpapers, GPU drivers," \
     "  Howdy, Spicetify and more."
 
 echo ""
-gum confirm "Reboot now?" && sudo reboot || msg "Reboot skipped — reboot manually when ready."
+if gum confirm "Reboot now?"; then
+    sudo reboot || warn "Reboot failed — reboot manually when ready."
+else
+    msg "Reboot skipped — reboot manually when ready."
+fi

@@ -49,6 +49,9 @@ else
     mapfile -t PKGS < <(grep -v '^\s*#' "$PKG_LIST" | grep -v '^\s*$' | grep -v '\[tag:' | awk '{print $1}')
 fi
 
+# A package may appear in more than one section; count and install each once.
+mapfile -t PKGS < <(printf '%s\n' "${PKGS[@]}" | awk 'NF && !seen[$0]++')
+
 if [[ ${#PKGS[@]} -eq 0 ]]; then
     die "No packages found in $PKG_LIST"
 fi
@@ -78,7 +81,7 @@ done
 [[ -n "$row" ]] && gum style --foreground 245 "$row"
 
 echo ""
-gum confirm "Proceed with installation?" || { msg "Aborted."; exit 0; }
+gum confirm "Proceed with installation?" || { msg "Aborted."; exit 1; }
 
 # Start timer after user confirmation
 START_TIME=$(date +%s)
@@ -134,13 +137,17 @@ else
     fi
 fi
 
-# Enable parallel AUR builds
-if ! grep -q '^\s*MAKEFLAGS=' /etc/makepkg.conf 2>/dev/null; then
-    JOBS="$(nproc)"
-    # Leave one core free on beefy machines
-    (( JOBS > 2 )) && JOBS=$((JOBS - 1))
-    echo "MAKEFLAGS=\"-j${JOBS}\"" | sudo tee -a /etc/makepkg.conf >> "$LOG_FILE" 2>&1
-    ok "MAKEFLAGS=-j${JOBS} added to /etc/makepkg.conf"
+# Enable parallel AUR builds (only when makepkg.conf actually exists)
+if [[ -f /etc/makepkg.conf ]]; then
+    if ! grep -q '^[[:space:]]*MAKEFLAGS=' /etc/makepkg.conf; then
+        JOBS="$(nproc)"
+        # Leave one core free on beefy machines
+        (( JOBS > 2 )) && JOBS=$((JOBS - 1))
+        echo "MAKEFLAGS=\"-j${JOBS}\"" | sudo tee -a /etc/makepkg.conf >> "$LOG_FILE" 2>&1
+        ok "MAKEFLAGS=-j${JOBS} added to /etc/makepkg.conf"
+    fi
+else
+    msg "/etc/makepkg.conf not found — skipping MAKEFLAGS setup"
 fi
 
 # =============================================================================
@@ -207,7 +214,10 @@ echo ""
 section "Installing $LIST_LABEL packages"
 echo "Install started: $(date)" >> "$LOG_FILE"
 
-bootstrap_yay
+if ! bootstrap_yay; then
+    warn "yay bootstrap failed — AUR packages will be reported as failures"
+    echo "yay bootstrap returned non-zero" >> "$LOG_FILE"
+fi
 
 # elephant-bin replaces the source-built elephant package. Remove a stale
 # elephant install first so the AUR batch does not stall on a conflict prompt.

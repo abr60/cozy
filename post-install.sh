@@ -22,12 +22,26 @@ mkdir -p "$STATE_DIR" "$LOG_DIR"
 
 source "$INSTALL_DIR/lib/helpers.sh"
 
+# Every screen below is rendered with gum; install it before first use.
+if ! has_gum; then
+    msg "gum is required for the post-install wizard"
+    ensure_installed gum || die "Could not install gum — install it manually and re-run"
+fi
+
 # =============================================================================
 # HELPERS
 # =============================================================================
 
 is_done()   { [[ -f "$STATE_DIR/$1.done" ]]; }
-mark_done() { touch "$STATE_DIR/$1.done"; }
+mark_done() { [[ -n "$1" ]] && touch "$STATE_DIR/$1.done"; }
+
+valid_email() {
+    [[ "$1" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]
+}
+
+valid_git_name() {
+    [[ -n "$1" && "$1" != -* && "$1" != *,* && "$1" != *$'\n'* && ${#1} -le 100 ]]
+}
 
 is_thinkpad() {
     local dmi="/sys/devices/virtual/dmi/id"
@@ -141,6 +155,12 @@ collect_inputs() {
         echo ""
         GIT_NAME=$(gum input --placeholder "Your Name")
         GIT_EMAIL=$(gum input --placeholder "your@email.com")
+        if ! valid_git_name "$GIT_NAME" || ! valid_email "$GIT_EMAIL"; then
+            warn "Invalid name or email — skipping Git Identity"
+            DO_GIT=false
+            GIT_NAME=""
+            GIT_EMAIL=""
+        fi
         echo ""
     fi
 
@@ -151,6 +171,11 @@ collect_inputs() {
             "  SSH Key  —  ED25519"
         echo ""
         SSH_EMAIL=$(gum input --placeholder "your@email.com")
+        if ! valid_email "$SSH_EMAIL"; then
+            warn "Invalid email — skipping SSH Key"
+            DO_SSH=false
+            SSH_EMAIL=""
+        fi
         echo ""
     fi
 }
@@ -195,18 +220,28 @@ show_summary() {
     echo ""
 }
 
+MAX_ATTEMPTS=3
+ATTEMPT=0
 while true; do
+    (( ATTEMPT++ )) || true
     run_selection
+    if [[ -z "${SELECTED:-}" ]]; then
+        warn "Nothing selected — aborting without changes"
+        exit 0
+    fi
     collect_inputs
     show_summary
 
     if gum confirm "Run it" --affirmative="Yes" --negative="Change it"; then
         break
-    else
-        gum style --foreground "$C_MUTED" --padding "0 0 0 $PADDING_LEFT" \
-            "  Starting over..."
-        sleep 1
     fi
+    if (( ATTEMPT >= MAX_ATTEMPTS )); then
+        warn "Confirmation failed $MAX_ATTEMPTS times — aborting without changes"
+        exit 1
+    fi
+    gum style --foreground "$C_MUTED" --padding "0 0 0 $PADDING_LEFT" \
+        "  Starting over..."
+    sleep 1
 done
 
 # =============================================================================
@@ -215,24 +250,24 @@ done
 
 # Count total steps
 TOTAL=0
-[[ "$DO_EXTRA"       == true ]] && (( TOTAL++ ))
-[[ "$DO_GIT"         == true ]] && (( TOTAL++ ))
-[[ "$DO_GPU"         == true ]] && (( TOTAL++ ))
-[[ "$DO_PLUGINS"     == true ]] && (( TOTAL++ ))
-[[ "$DO_FINGERPRINT" == true ]] && (( TOTAL++ ))
-[[ "$DO_HOWDY"       == true ]] && (( TOTAL++ ))
-[[ "$DO_THINKFAN"    == true ]] && (( TOTAL++ ))
-[[ "$DO_EASYEFFECTS" == true ]] && (( TOTAL++ ))
-[[ "$DO_WAYDROID"    == true ]] && (( TOTAL++ ))
-[[ "$DO_WALLPAPERS"  == true ]] && (( TOTAL++ ))
-[[ "$DO_SPICETIFY"   == true ]] && (( TOTAL++ ))
-[[ "$DO_SSH"         == true ]] && (( TOTAL++ ))
+[[ "$DO_EXTRA"       == true ]] && (( TOTAL++ )) || true
+[[ "$DO_GIT"         == true ]] && (( TOTAL++ )) || true
+[[ "$DO_GPU"         == true ]] && (( TOTAL++ )) || true
+[[ "$DO_PLUGINS"     == true ]] && (( TOTAL++ )) || true
+[[ "$DO_FINGERPRINT" == true ]] && (( TOTAL++ )) || true
+[[ "$DO_HOWDY"       == true ]] && (( TOTAL++ )) || true
+[[ "$DO_THINKFAN"    == true ]] && (( TOTAL++ )) || true
+[[ "$DO_EASYEFFECTS" == true ]] && (( TOTAL++ )) || true
+[[ "$DO_WAYDROID"    == true ]] && (( TOTAL++ )) || true
+[[ "$DO_WALLPAPERS"  == true ]] && (( TOTAL++ )) || true
+[[ "$DO_SPICETIFY"   == true ]] && (( TOTAL++ )) || true
+[[ "$DO_SSH"         == true ]] && (( TOTAL++ )) || true
 
 STEP=0
 NEEDS_REBOOT=false
 
 step_header() {
-    (( STEP++ ))
+    (( STEP++ )) || true
     echo ""
     gum style --foreground "$C_MUTED" --padding "0 0 0 $PADDING_LEFT" \
         "  [$STEP/$TOTAL] $1"
@@ -247,52 +282,79 @@ START_TIME=$SECONDS
 
 [[ "$DO_EXTRA" == true ]] && {
     step_header "Extra Packages"
-    bash "$INSTALL_DIR/packaging/packages" extra && mark_done "extra-packages" || warn "Extra packages had errors"
+    if bash "$INSTALL_DIR/packaging/packages" extra; then
+        mark_done "extra-packages"
+    else
+        warn "Extra packages had errors"
+    fi
 }
 
 [[ "$DO_GIT" == true ]] && {
     step_header "Git Identity"
-    git config --global user.name "$GIT_NAME"
-    git config --global user.email "$GIT_EMAIL"
-    mark_done "git"
-    ok "Git identity set"
+    if git config --global user.name "$GIT_NAME" &&
+       git config --global user.email "$GIT_EMAIL"; then
+        mark_done "git"
+        ok "Git identity set"
+    else
+        warn "Git identity could not be set"
+    fi
 }
 
 [[ "$DO_GPU" == true ]] && {
     step_header "GPU Drivers"
-    run_step "extras/gpu-driver.sh" "GPU Drivers" false "$LOG_FILE"
-    mark_done "gpu-drivers"
-    NEEDS_REBOOT=true
+    if run_step "extras/gpu-driver.sh" "GPU Drivers" false "$LOG_FILE"; then
+        mark_done "gpu-drivers"
+        NEEDS_REBOOT=true
+    else
+        warn "GPU drivers failed — see $LOG_FILE"
+    fi
 }
 
 [[ "$DO_PLUGINS" == true ]] && {
     step_header "Hyprland Plugins"
-    run_step "extras/plugins.sh" "Hyprland Plugins" false "$LOG_FILE"
-    mark_done "hyprland-plugins"
-    NEEDS_REBOOT=true
+    if run_step "extras/plugins.sh" "Hyprland Plugins" false "$LOG_FILE"; then
+        mark_done "hyprland-plugins"
+        NEEDS_REBOOT=true
+    else
+        warn "Hyprland plugins failed — see $LOG_FILE"
+    fi
 }
 
 [[ "$DO_FINGERPRINT" == true ]] && {
     step_header "Fingerprint"
-    fprintd-enroll && mark_done "fingerprint" && ok "Fingerprint enrolled" || warn "Fingerprint had errors"
+    if fprintd-enroll; then
+        mark_done "fingerprint"
+        ok "Fingerprint enrolled"
+    else
+        warn "Fingerprint had errors"
+    fi
 }
 
 [[ "$DO_HOWDY" == true ]] && {
     step_header "Howdy"
-    run_step "extras/howdy.sh" "Howdy" false "$LOG_FILE"
-    mark_done "howdy"
+    if run_step "extras/howdy.sh" "Howdy" false "$LOG_FILE"; then
+        mark_done "howdy"
+    else
+        warn "Howdy failed — see $LOG_FILE"
+    fi
 }
 
 [[ "$DO_THINKFAN" == true ]] && {
     step_header "Thinkfan"
-    run_step "extras/thinkfan.sh" "Thinkfan" false "$LOG_FILE"
-    mark_done "thinkfan"
+    if run_step "extras/thinkfan.sh" "Thinkfan" false "$LOG_FILE"; then
+        mark_done "thinkfan"
+    else
+        warn "Thinkfan failed — see $LOG_FILE"
+    fi
 }
 
 [[ "$DO_EASYEFFECTS" == true ]] && {
     step_header "EasyEffects"
-    run_step "extras/easyeffects.sh" "EasyEffects" false "$LOG_FILE"
-    mark_done "easyeffects"
+    if run_step "extras/easyeffects.sh" "EasyEffects" false "$LOG_FILE"; then
+        mark_done "easyeffects"
+    else
+        warn "EasyEffects failed — see $LOG_FILE"
+    fi
 }
 
 [[ "$DO_WAYDROID" == true ]] && {
@@ -300,35 +362,48 @@ START_TIME=$SECONDS
     if bash "$INSTALL_DIR/extras/waydroid.sh" >> "$LOG_FILE" 2>&1; then
         ok "Waydroid setup done"
         mark_done "waydroid"
+        NEEDS_REBOOT=true
     else
         warn "Waydroid setup had errors — see $LOG_FILE"
     fi
-    NEEDS_REBOOT=true
 }
 
 [[ "$DO_WALLPAPERS" == true ]] && {
     step_header "Wallpapers"
-    run_step "extras/wallpapers.sh" "Wallpapers" false "$LOG_FILE"
-    mark_done "wallpapers"
+    if run_step "extras/wallpapers.sh" "Wallpapers" false "$LOG_FILE"; then
+        mark_done "wallpapers"
+    else
+        warn "Wallpapers failed — see $LOG_FILE"
+    fi
 }
 
 [[ "$DO_SPICETIFY" == true ]] && {
     step_header "Spicetify"
-    run_step "extras/spicetify.sh" "Spicetify" false "$LOG_FILE"
-    mark_done "spicetify"
+    if run_step "extras/spicetify.sh" "Spicetify" false "$LOG_FILE"; then
+        mark_done "spicetify"
+    else
+        warn "Spicetify failed — see $LOG_FILE"
+    fi
 }
 
 [[ "$DO_SSH" == true ]] && {
     step_header "SSH Key"
-    ssh-keygen -t ed25519 -C "$SSH_EMAIL" -f "$HOME/.ssh/id_ed25519" -N ""
-    mark_done "ssh"
-    echo ""
-    gum style --foreground "$C_TEAL" --padding "0 0 0 $PADDING_LEFT" \
-        "  Public key (add to GitHub/GitLab):"
-    echo ""
-    gum style --foreground "$C_MUTED" --padding "0 0 0 $PADDING_LEFT" \
-        "$(cat "$HOME/.ssh/id_ed25519.pub")"
-    ok "SSH key generated"
+    if [[ -e "$HOME/.ssh/id_ed25519" || -L "$HOME/.ssh/id_ed25519" ]]; then
+        warn "SSH key already exists — refusing to overwrite it"
+    elif ssh-keygen -t ed25519 -C "$SSH_EMAIL" -f "$HOME/.ssh/id_ed25519" -N ""; then
+        mark_done "ssh"
+        if [[ -f "$HOME/.ssh/id_ed25519.pub" ]]; then
+            echo ""
+            gum style --foreground "$C_TEAL" --padding "0 0 0 $PADDING_LEFT" \
+                "  Public key (add to GitHub/GitLab):"
+            echo ""
+            gum style --foreground "$C_MUTED" --padding "0 0 0 $PADDING_LEFT" \
+                "$(cat "$HOME/.ssh/id_ed25519.pub")"
+        fi
+        ok "SSH key generated"
+    else
+        warn "SSH key generation failed"
+    fi
 }
 
 # =============================================================================
@@ -345,7 +420,7 @@ gum style --foreground "$C_MUTED" --padding "0 0 0 $PADDING_LEFT" \
     "  ~/.config/hypr/autostart.lua  →  comment out post-install.sh" \
     "" \
     "  Re-run anytime:  bash \"$COZY_PATH/post-install.sh\"" \
-    "  Force redo:      rm $STATE_DIR/<step>.done"
+    "  Force redo:      rm \"$STATE_DIR/<step>.done\""
 
 if [[ "$NEEDS_REBOOT" == true ]]; then
     echo ""

@@ -27,6 +27,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/helpers.sh"
 
 section "Howdy Face Recognition Setup"
 
+SETUP_FAILED=false
+PAM_CONFIGURED=false
+PAM_EXEC_CONFIGURED=false
+ENROLLMENT_OK=false
+
 # ─── Install packages ─────────────────────────────────────────────────────────
 if ! is_installed howdy-next-git || ! is_installed linux-enable-ir-emitter-git; then
     bash "$(dirname "${BASH_SOURCE[0]}")/../packaging/packages" extra --tag howdy
@@ -82,7 +87,8 @@ section "IR Emitter Configuration"
 # Config lives in /root/.config/ because configure is run as root.
 # Check for any .toml file there as the "already configured" signal.
 LEIRE_CONF_DIR="/root/.config"
-if sudo ls "$LEIRE_CONF_DIR"/linux-enable-ir-emitter*.toml &>/dev/null 2>&1; then
+# The glob must be expanded by root: this user cannot list /root directly.
+if sudo find "$LEIRE_CONF_DIR" -maxdepth 1 -type f -name 'linux-enable-ir-emitter*.toml' -print -quit 2>/dev/null | grep -q .; then
     ok "IR emitter already configured — skipping"
 else
     msg "The IR emitter needs to be configured once for your camera."
@@ -90,13 +96,18 @@ else
     echo ""
 
     if ask_yes_no "Configure IR emitter now?"; then
-        sudo "$LEIRE_BIN" configure
-        leire_exit=$?
+        # `set -e` would abort before the exit code could be inspected.
+        if sudo "$LEIRE_BIN" configure; then
+            leire_exit=0
+        else
+            leire_exit=$?
+        fi
         if [[ $leire_exit -lt 3 ]]; then
             ok "IR emitter configured"
         else
             warn "Configuration reported issues — continuing"
             warn "Run manually: sudo $LEIRE_BIN configure"
+            SETUP_FAILED=true
         fi
     else
         warn "Skipping IR emitter configuration — Howdy will not work"
@@ -199,7 +210,7 @@ section "Howdy ONNX Models"
 
 MODELS_DIR="/usr/share/howdy/models"
 
-if sudo ls "$MODELS_DIR"/*.onnx &>/dev/null 2>&1; then
+if sudo find "$MODELS_DIR" -maxdepth 1 -type f -name '*.onnx' -print -quit 2>/dev/null | grep -q .; then
     ok "ONNX models already present in $MODELS_DIR"
 else
     msg "Downloading Howdy face models..."
@@ -264,22 +275,36 @@ section "Face Model Enrollment"
 HOWDY_MODELS="/etc/howdy/models"
 sudo mkdir -p "$HOWDY_MODELS"
 
-if [[ -n "$(sudo ls -A "$HOWDY_MODELS" 2>/dev/null)" ]]; then
-    msg "Clearing existing face models for fresh enrollment..."
-    sudo howdy clear -y 2>/dev/null || sudo rm -f "$HOWDY_MODELS"/*.dat 2>/dev/null || true
-    ok "Old models cleared"
-fi
-
 msg "Ready to enroll your face — look directly at the IR camera when prompted."
 echo ""
 
 if ask_yes_no "Enroll your face now?"; then
-    sudo howdy add && ok "Face enrolled successfully" || {
+    # Existing models are user data: never clear them without explicit consent.
+    if sudo find "$HOWDY_MODELS" -maxdepth 1 -type f -name '*.dat' -print -quit 2>/dev/null | grep -q .; then
+        if ask_yes_no "Existing face models found. Clear them before enrolling?"; then
+            if sudo find "$HOWDY_MODELS" -maxdepth 1 -type f -name '*.dat' -delete; then
+                ok "Old models cleared"
+            else
+                warn "Could not clear old models — continuing with them intact"
+            fi
+        else
+            msg "Keeping existing face models — adding a new enrollment"
+        fi
+    fi
+
+    if sudo howdy add; then
+        ENROLLMENT_OK=true
+        ok "Face enrolled successfully"
+    else
         err "Enrollment failed — run manually: sudo howdy add"
-    }
+        SETUP_FAILED=true
+    fi
     msg "Testing face recognition..."
-    sudo howdy test && ok "Face recognition working" || \
+    if sudo howdy test; then
+        ok "Face recognition working"
+    else
         warn "Test failed — check camera position and lighting"
+    fi
 else
     warn "Face enrollment skipped — run manually: sudo howdy add"
 fi
@@ -293,9 +318,16 @@ section "PAM Configuration"
 PAM_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/../config/pam.sh"
 
 if [[ -f "$PAM_SCRIPT" ]]; then
-    bash "$PAM_SCRIPT" && ok "PAM configured" || warn "PAM configuration had errors"
+    if bash "$PAM_SCRIPT"; then
+        PAM_CONFIGURED=true
+        ok "PAM configured"
+    else
+        warn "PAM configuration had errors"
+        SETUP_FAILED=true
+    fi
 else
     warn "pam.sh not found at $PAM_SCRIPT — configure manually"
+    SETUP_FAILED=true
 fi
 
 # Inject pam_exec line before every howdy auth line in /etc/pam.d/*
@@ -303,25 +335,36 @@ fi
 PAM_EXEC_LINE="auth optional pam_exec.so /usr/bin/env HOME=/root $LEIRE_BIN run"
 HOWDY_PAM_FILES=$(grep -rl "howdy" /etc/pam.d/ 2>/dev/null || true)
 
+PAM_INJECT_FAILED=false
 if [[ -n "$HOWDY_PAM_FILES" ]]; then
-    for pam_file in $HOWDY_PAM_FILES; do
+    while IFS= read -r pam_file; do
+        [[ -n "$pam_file" ]] || continue
         # Skip if pam_exec line already present
         if grep -qF "$LEIRE_BIN run" "$pam_file" 2>/dev/null; then
             ok "pam_exec already in $pam_file — skipping"
+            PAM_EXEC_CONFIGURED=true
             continue
         fi
         # Insert pam_exec line before the first howdy auth line
-        sudo sed -i "/auth.*howdy/i $PAM_EXEC_LINE" "$pam_file" \
-            && ok "pam_exec injected into $pam_file" \
-            || warn "Failed to inject pam_exec into $pam_file"
-    done
+        if sudo sed -i "/auth.*howdy/i $PAM_EXEC_LINE" "$pam_file"; then
+            ok "pam_exec injected into $pam_file"
+            PAM_EXEC_CONFIGURED=true
+        else
+            warn "Failed to inject pam_exec into $pam_file"
+            PAM_INJECT_FAILED=true
+        fi
+    done <<< "$HOWDY_PAM_FILES"
 else
     warn "No PAM files mention howdy yet — pam_exec injection skipped"
     warn "Re-run this script after pam.sh has configured Howdy PAM files"
 fi
 
+if $PAM_INJECT_FAILED; then
+    SETUP_FAILED=true
+fi
+
 # ─── Summary ──────────────────────────────────────────────────────────────────
-section "Howdy Setup Complete"
+section "Howdy Setup Summary"
 ok "IR camera    : $IR_DEVICE"
 ok "IR binary    : $LEIRE_BIN"
 ok "udev rule    : $UDEV_RULE_FILE"
@@ -329,7 +372,23 @@ ok "IR service   : $IR_SERVICE_FILE"
 ok "Resume svc  : $IR_RESUME_SERVICE_FILE"
 ok "Models       : $MODELS_DIR"
 ok "Config       : /etc/howdy/config.ini"
-ok "PAM          : configured via config/pam.sh + pam_exec injection"
+
+if $PAM_CONFIGURED || $PAM_EXEC_CONFIGURED; then
+    ok "PAM          : config/pam.sh=$PAM_CONFIGURED pam_exec=$PAM_EXEC_CONFIGURED"
+else
+    warn "PAM          : not configured — Howdy will not be used for authentication"
+fi
+
+if $SETUP_FAILED; then
+    err "Howdy setup did not complete cleanly — review the warnings above"
+    exit 1
+fi
+
+if $ENROLLMENT_OK; then
+    ok "Howdy setup complete"
+else
+    warn "Howdy setup is incomplete — face enrollment is still pending"
+fi
 echo ""
 warn "If face recognition fails   : sudo howdy test"
 warn "To re-enroll                : sudo howdy clear -y && sudo howdy add"

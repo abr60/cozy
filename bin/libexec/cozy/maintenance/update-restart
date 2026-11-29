@@ -4,37 +4,58 @@
 
 echo
 
+state_dir="$HOME/.local/state/Cozy"
+reboot_marker="$state_dir/reboot-required"
+kernel_marker="$state_dir/kernel-update-required"
+
+needs_reboot=false
+if [[ -f "$reboot_marker" || -f "$kernel_marker" ]]; then
+  needs_reboot=true
+fi
+
+# Also detect a running kernel that no longer matches any installed package.
 running_kernel=$(uname -r)
-kernel_updated=true
-
+found_installed_kernel=false
+kernel_updated=false
 for kernel in /usr/lib/modules/*/vmlinuz; do
-  if [[ -f $kernel ]] && pacman -Qo "$kernel" &>/dev/null; then
+  [[ -f "$kernel" ]] || continue
+  if pacman -Qo "$kernel" &>/dev/null; then
+    found_installed_kernel=true
     installed_kernel=$(basename "$(dirname "$kernel")")
-
-    if [[ $installed_kernel == $running_kernel ]]; then
+    if [[ "$installed_kernel" == "$running_kernel" ]]; then
       kernel_updated=false
       break
     fi
+    kernel_updated=true
   fi
 done
 
-if [[ $kernel_updated == "true" ]]; then
-  gum confirm "Linux kernel has been updated. Reboot?" && system-reboot
-elif [[ -f $HOME/.local/state/Cozy/reboot-required ]]; then
-  gum confirm "Updates require reboot. Ready?" && system-reboot
+if [[ $found_installed_kernel == "true" && $kernel_updated == "true" ]]; then
+  needs_reboot=true
 fi
 
-running_hyprland=$(readlink /proc/$(pgrep -x Hyprland)/exe 2>/dev/null)
-if [[ $running_hyprland == *"(deleted)"* ]]; then
-  gum confirm "Hyprland has been updated. Reboot?" && system-reboot
-fi
-
-for file in "$HOME"/.local/state/Cozy/restart-*-required; do
-  if [[ -f $file ]]; then
-    filename=$(basename "$file")
-    service=$(echo "$filename" | sed 's/restart-\(.*\)-required/\1/')
-    echo "Restarting $service"
-    state clear "$filename"
-    restart-"$service"
+if [[ $needs_reboot == "true" ]]; then
+  if gum confirm "A firmware or kernel update requires a reboot. Reboot?"; then
+    state clear reboot-required
+    state clear kernel-update-required
+    system-reboot
   fi
+fi
+
+hypr_pid=$(pgrep -x Hyprland 2>/dev/null || true)
+if [[ -n "$hypr_pid" ]]; then
+  running_hyprland=$(readlink "/proc/$hypr_pid/exe" 2>/dev/null || true)
+  if [[ "$running_hyprland" == *"(deleted)"* ]]; then
+    gum confirm "Hyprland has been updated. Reboot?" && system-reboot
+  fi
+fi
+
+for file in "$state_dir"/restart-*-required; do
+  [[ -f "$file" ]] || continue
+  filename=$(basename "$file")
+  service="${filename#restart-}"
+  service="${service%-required}"
+  echo "Restarting $service"
+  state clear "$filename"
+  restart-"$service"
 done

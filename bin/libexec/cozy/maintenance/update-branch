@@ -1,23 +1,39 @@
 #!/bin/bash
 
-# cozy:summary=Switch Cozy branches and update from the selected branch
-# cozy:args=<branch>
+# cozy:summary=Switch Cozy branches and refresh Cozy plus system packages
+# cozy:args=<main|dev>
 
 set -e
 
+COZY_PATH="${COZY_PATH:-$HOME/.local/share/Cozy}"
+export COZY_PATH
+
 if (($# == 0)); then
-  echo "Usage: update-branch [master|dev]"
+  echo "Usage: update-branch <main|dev>"
   exit 1
 fi
 
 branch="$1"
+case "$branch" in
+  main|dev) ;;
+  *) echo "Usage: update-branch <main|dev>"; exit 1 ;;
+esac
 
-# Snapshot before switching branch
-snapshot create || (( $? == 127 ))
+# Snapshot before switching, but do not abort when snapshots are unavailable
+# or the snapshot tool itself fails.
+if command -v snapshot >/dev/null 2>&1; then
+  snapshot create || echo "Warning: snapshot failed — continuing without it" >&2
+else
+  echo "Warning: snapshot command not available — continuing without it" >&2
+fi
 
-if ! git -C "$COZY_PATH" diff --quiet || ! git -C "$COZY_PATH" diff --cached --quiet; then
+# -u makes sure untracked files are carried over too.
+if [[ -n $(git -C "$COZY_PATH" status --porcelain 2>/dev/null || true) ]]; then
   stashed=true
-  git -C "$COZY_PATH" stash push -u -m "Autostash before switching to $branch"
+  if ! git -C "$COZY_PATH" stash push -u -m "Autostash before switching to $branch"; then
+    echo "Error: could not stash local changes — refusing to switch branches" >&2
+    exit 1
+  fi
 else
   stashed=false
 fi
@@ -28,9 +44,20 @@ git -C "$COZY_PATH" switch "$branch"
 # Reapply stash if we made one
 if [[ $stashed == "true" ]]; then
   if ! git -C "$COZY_PATH" stash pop; then
-    echo "⚠️ Conflicts when applying stash — stash kept"
+    echo "Warning: conflicts when applying stash — stash kept" >&2
   fi
 fi
 
-# Update the system from the new branch
+# update-perform is system-packages only; refresh Cozy itself explicitly.
+update-git || echo "Warning: Cozy git refresh failed" >&2
+
+# Restow configs and let Hyprland pick up the new branch's default config.
+if [[ -f "$COZY_PATH/install/config/dotfiles.sh" ]]; then
+  bash "$COZY_PATH/install/config/dotfiles.sh" || echo "Warning: config re-stow failed" >&2
+else
+  echo "Warning: config installer not found at $COZY_PATH/install/config/dotfiles.sh" >&2
+fi
+hyprctl reload &>/dev/null || true
+
+# Finally refresh system packages from the new channel.
 update-perform

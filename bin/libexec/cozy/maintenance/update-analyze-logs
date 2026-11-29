@@ -2,7 +2,12 @@
 
 # cozy:summary=Check the update log for known failure conditions
 
-update_log="/tmp/update.log"
+update_log="${COZY_UPDATE_LOG:-$HOME/.local/state/Cozy/logs/update.log}"
+
+if [[ ! -f "$update_log" ]]; then
+  echo "No update log found at $update_log"
+  exit 0
+fi
 
 # Check for initramfs generation failure
 if grep -q "Updating linux initcpios" "$update_log"; then

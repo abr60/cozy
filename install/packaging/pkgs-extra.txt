@@ -1,6 +1,6 @@
 # =============================================================================
 # pkgs-extra.txt — Extra packages (installed post-boot, on demand)
-# Installed via: cozy-install --extra (auto-detects pacman vs AUR)
+# Installed via: bash install/packaging/packages extra (auto-detects pacman vs AUR)
 # Tagged packages are opt-in — installed only when called with --tag <tag>
 # =============================================================================
 
@@ -18,6 +18,10 @@ entr
 # --- Hardware & Power (ThinkPad only) ---
 thinkfan          # [tag:thinkfan]
 thinkfan-cli      # [tag:thinkfan]
+
+# --- Intel graphics (opt-in) ---
+vulkan-intel       # [tag:intel]
+intel-media-driver # [tag:intel]
 
 # --- Audio ---
 pavucontrol

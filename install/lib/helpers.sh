@@ -29,19 +29,23 @@ _NC='\033[0m'
 
 # ── Terminal dimensions ────────────────────────────────────────────────────────
 # Uses stty via /dev/tty (reliable across TTY, sourced, and piped contexts)
+_coerce_size() {
+    local value="$1" min="$2" max="$3" fallback="$4"
+    [[ "$value" =~ ^[0-9]+$ ]] || value="$fallback"
+    if (( value < min )); then value="$min"; fi
+    if (( value > max )); then value="$max"; fi
+    printf '%s\n' "$value"
+}
+
+_TERM_SIZE=""
 if [[ -e /dev/tty ]]; then
     _TERM_SIZE=$(stty size 2>/dev/null </dev/tty || true)
-    if [[ -n "$_TERM_SIZE" ]]; then
-        export TERM_HEIGHT=$(echo "$_TERM_SIZE" | cut -d' ' -f1)
-        export TERM_WIDTH=$(echo  "$_TERM_SIZE" | cut -d' ' -f2)
-    else
-        export TERM_WIDTH=80
-        export TERM_HEIGHT=24
-    fi
-else
-    export TERM_WIDTH=80
-    export TERM_HEIGHT=24
 fi
+_TERM_ROWS=""
+_TERM_COLS=""
+read -r _TERM_ROWS _TERM_COLS <<< "$_TERM_SIZE" || true
+export TERM_HEIGHT=$(_coerce_size "$_TERM_ROWS" 10 200 24)
+export TERM_WIDTH=$(_coerce_size "$_TERM_COLS" 40 300 80)
 
 term_width()  { echo "$TERM_WIDTH"; }
 term_height() { echo "$TERM_HEIGHT"; }
@@ -52,6 +56,7 @@ LOGO_FILE="${INSTALL_DIR:-$HOME/.local/share/Cozy/install}/lib/logo.txt"
 export LOGO_WIDTH=$(awk '{ if (length > max) max = length } END { print max+0 }' "$LOGO_FILE" 2>/dev/null || echo 0)
 export LOGO_HEIGHT=$(wc -l < "$LOGO_FILE" 2>/dev/null || echo 0)
 export PADDING_LEFT=$(( (TERM_WIDTH - LOGO_WIDTH) / 2 ))
+if (( PADDING_LEFT < 0 )); then PADDING_LEFT=0; fi
 export PADDING_LEFT_SPACES=$(printf "%*s" "$PADDING_LEFT" "")
 
 # ── Global gum theme (exported once — all gum calls inherit automatically) ────
@@ -122,12 +127,16 @@ spinner() {
 }
 
 ask_yes_no() {
-    local prompt="$1"
+    local prompt="$1" yn=""
     if has_gum; then
         gum confirm "$prompt" && return 0 || return 1
     else
         while true; do
-            read -rp "$prompt [y/n]: " yn
+            # EOF (or a closed stdin) means "no" — never spin forever.
+            if ! read -rp "$prompt [y/n]: " yn; then
+                echo ""
+                return 1
+            fi
             case $yn in
                 [Yy]*) return 0 ;;
                 [Nn]*) return 1 ;;
@@ -138,11 +147,13 @@ ask_yes_no() {
 }
 
 gum_input() {
-    local placeholder="$1"
+    local placeholder="$1" val=""
     if has_gum; then
         gum input --placeholder "$placeholder"
     else
-        read -rp "$placeholder: " val
+        if ! read -rp "$placeholder: " val; then
+            echo ""
+        fi
         echo "$val"
     fi
 }
@@ -160,13 +171,64 @@ ensure_installed() {
 }
 
 # ── Filesystem helpers ────────────────────────────────────────────────────────
+# findmnt --target also reports ancestor mounts, so compare the reported TARGET.
+_is_mount_point() {
+    local path="${1%/}" mounted=""
+    [[ -n "$path" ]] || return 1
+    command -v findmnt >/dev/null 2>&1 || return 1
+    mounted="$(findmnt --target "$path" --noheadings --output TARGET 2>/dev/null | head -n1 || true)"
+    [[ -n "$mounted" ]] || return 1
+    mounted="${mounted%/}"
+    if [[ "$mounted" == "$path" ]]; then return 0; fi
+    # A stub/minimal findmnt may only signal success without printing a path.
+    if [[ "$mounted" != /* ]]; then return 0; fi
+    return 1
+}
+
+# remove_path <target> [allow-dir]
+# Removes links and files; recursive directory removal requires an explicit
+# "--dir" second argument so a stray path can never trigger unbounded rm -rf.
 remove_path() {
     local target="$1"
-    if [[ -L "$target" ]]; then
-        rm -f "$target"
-    elif [[ -e "$target" ]]; then
-        rm -rf "$target"
+    local allow_dir="${2:-}"
+
+    if [[ -z "$target" ]]; then
+        err "remove_path called without a target"
+        return 1
     fi
+
+    # A dangling symlink is still a link: handle it before -e tests.
+    if [[ -L "$target" ]]; then
+        if rm -f -- "$target"; then
+            return 0
+        fi
+        err "Failed to remove link: $target"
+        return 1
+    fi
+
+    if [[ ! -e "$target" ]]; then
+        return 0
+    fi
+
+    if _is_mount_point "$target"; then
+        err "Refusing to remove mount point: $target"
+        return 1
+    fi
+
+    if [[ -d "$target" ]]; then
+        if [[ "$allow_dir" != "--dir" ]]; then
+            err "Refusing to remove directory recursively (pass --dir to allow): $target"
+            return 1
+        fi
+        if rm -rf -- "$target"; then
+            return 0
+        fi
+    elif rm -f -- "$target"; then
+        return 0
+    fi
+
+    err "Failed to remove: $target"
+    return 1
 }
 
 ensure_dir() { mkdir -p "$1"; }
@@ -206,12 +268,14 @@ enable_user_service() {
 }
 
 # ── Shared run_step ───────────────────────────────────────────────────────────
-# Usage: run_step <relative-script> <label> [critical:true|false] [log_file]
+# Usage: run_step <relative-script> <label> [critical:true|false] [log_file] [args...]
 run_step() {
     local script="$1"
     local label="$2"
     local critical="${3:-false}"
     local log_file="${4:-}"
+    local -a extra_args=()
+    if (( $# > 4 )); then extra_args=("${@:5}"); fi
 
     local install_dir="${INSTALL_DIR:-$HOME/.local/share/Cozy/install}"
     local full_path="$install_dir/$script"
@@ -221,25 +285,37 @@ run_step() {
 
     if [[ ! -f "$full_path" ]]; then
         warn "$script not found — skipping"
-        return
+        if [[ "$critical" == "true" ]]; then
+            die "$label failed. Stopping."
+        fi
+        return 1
     fi
 
-    chmod +x "$full_path"
+    chmod +x "$full_path" || return 1
 
     local ret=0
     if [[ -n "$log_file" ]]; then
-        bash "$full_path" >> "$log_file" 2>&1 || ret=$?
-    else
-        bash "$full_path" || ret=$?
-    fi
-
-    if [[ $ret -ne 0 ]]; then
-        if [[ "$critical" == "true" ]]; then
-            die "$label failed. Stopping."
+        if (( ${#extra_args[@]} > 0 )); then
+            bash "$full_path" "${extra_args[@]}" >> "$log_file" 2>&1 || ret=$?
         else
-            warn "$label had errors — continuing"
+            bash "$full_path" >> "$log_file" 2>&1 || ret=$?
         fi
     else
-        ok "$label done"
+        if (( ${#extra_args[@]} > 0 )); then
+            bash "$full_path" "${extra_args[@]}" || ret=$?
+        else
+            bash "$full_path" || ret=$?
+        fi
     fi
+
+    if (( ret != 0 )); then
+        if [[ "$critical" == "true" ]]; then
+            die "$label failed. Stopping."
+        fi
+        warn "$label had errors — continuing"
+        return "$ret"
+    fi
+
+    ok "$label done"
+    return 0
 }

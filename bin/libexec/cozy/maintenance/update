@@ -1,20 +1,27 @@
 #!/bin/bash
-# cozy:summary=Update Cozy and system packages
+# cozy:summary=Confirm and update system packages with pacman
 # cozy:args=[-y]
 # cozy:examples=update | update -y
 # cozy:requires-sudo=true
+# Cozy itself is updated separately with `cozy update git` / `cozy update branch`
+# (or the full installer at $COZY_PATH/update.sh).
 
 set -e
 
-# Run inside a PTY so pacman/yay keep showing download progress
-# while still logging the full session for later analysis.
-if [[ -z $COZY_UPDATE_LOGGED ]]; then
+# Run inside a PTY so pacman/yay keep showing download progress while the full
+# session is logged for later analysis. Keep the log in Cozy's state directory.
+update_log="${COZY_UPDATE_LOG:-$HOME/.local/state/Cozy/logs/update.log}"
+mkdir -p "$(dirname "$update_log")"
+export COZY_UPDATE_LOG="$update_log"
+
+if [[ -z ${COZY_UPDATE_LOGGED:-} ]]; then
   script_command=$(printf '%q ' "$0" "$@")
-  exec env COZY_UPDATE_LOGGED=1 script -qefc "$script_command" "/tmp/update.log"
+  exec env COZY_UPDATE_LOGGED=1 COZY_UPDATE_LOG="$update_log" \
+    script -qefc "$script_command" "$update_log"
 fi
 
-trap 'echo ""; echo -e "\033[0;31mSomething went wrong during the update!\n\nPlease review the output above carefully, correct the error, and retry.\n\nLog saved to /tmp/update.log\033[0m"' ERR
+trap 'echo ""; echo -e "\033[0;31mSomething went wrong during the update!\n\nPlease review the output above carefully, correct the error, and retry.\n\nLog saved to $COZY_UPDATE_LOG\033[0m"' ERR
 
-if [[ $1 == "-y" ]] || update-confirm; then
+if [[ ${1:-} == "-y" ]] || update-confirm; then
   update-perform
 fi

@@ -4,15 +4,56 @@
 # cozy:requires-sudo=true
 
 set -e
+set -o pipefail
 echo -e "\e[32mUpdate Firmware\e[0m"
 
 if cmd-missing fwupdmgr; then
   pkg-add fwupd
 fi
 
-if [[ -d /sys/firmware/efi ]] && [[ -f /usr/lib/fwupd/efi/fwupdx64.efi ]]; then
-  sudo install -D /usr/lib/fwupd/efi/fwupdx64.efi /boot/EFI/arch/fwupdx64.efi
+if [[ -d /sys/firmware/efi && -f /usr/lib/fwupd/efi/fwupdx64.efi ]]; then
+  esp_path="${ESP_PATH:-}"
+  if [[ -z "$esp_path" ]] && command -v bootctl >/dev/null 2>&1; then
+    esp_path="$(bootctl --print-esp-path 2>/dev/null || true)"
+  fi
+  [[ -n "$esp_path" ]] || esp_path="/boot"
+
+  esp_valid=false
+  if [[ -d "$esp_path" && -d "$esp_path/EFI" ]]; then
+    if command -v findmnt >/dev/null 2>&1; then
+      findmnt -n -T "$esp_path" >/dev/null 2>&1 && esp_valid=true
+    else
+      esp_valid=true
+    fi
+  fi
+
+  if $esp_valid; then
+    if sudo install -D /usr/lib/fwupd/efi/fwupdx64.efi "$esp_path/EFI/arch/fwupdx64.efi"; then
+      echo "fwupd EFI binary installed at $esp_path/EFI/arch/fwupdx64.efi"
+    else
+      echo "Warning: could not install fwupd EFI binary" >&2
+    fi
+  else
+    echo "Warning: ESP path '$esp_path' is not mounted or lacks EFI/ — skipping fwupdx64.efi" >&2
+  fi
 fi
 
 fwupdmgr refresh --force
-sudo fwupdmgr update
+
+state_dir="$HOME/.local/state/Cozy"
+mkdir -p "$state_dir"
+fw_log="$(mktemp)"
+trap 'rm -f "$fw_log"' EXIT
+
+update_status=0
+sudo fwupdmgr update 2>&1 | tee "$fw_log" || update_status=$?
+
+if (( update_status != 0 )) && ! grep -qiE 'reboot|restart' "$fw_log"; then
+  echo "Error: firmware update failed (exit $update_status)" >&2
+  exit "$update_status"
+fi
+
+if grep -qiE 'reboot|restart' "$fw_log"; then
+  touch "$state_dir/reboot-required"
+  echo "Firmware updates applied — reboot marker set at $state_dir/reboot-required"
+fi

@@ -26,7 +26,7 @@ fi
 # Ly runs this as root without a user HOME, so accept several candidate roots;
 # the systemd drop-in installed by login/ly.sh normally provides COZY_PATH.
 RAIN_GEN=""
-for cozy_base in "${COZY_PATH:-}" "${HOME:-}/.local/share/Cozy" /home/abr/.local/share/Cozy /usr/share/Cozy; do
+for cozy_base in "${COZY_PATH:-}" "${HOME:-}/.local/share/Cozy" /usr/share/Cozy; do
     [ -n "$cozy_base" ] || continue
     if [ -x "$cozy_base/default/ly/generate-rain.py" ]; then
         RAIN_GEN="$cozy_base/default/ly/generate-rain.py"

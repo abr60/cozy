@@ -1,24 +1,40 @@
 #!/bin/bash
 
-# cozy:summary=Get remote tag
+# cozy:summary=Check whether a newer Cozy revision is available on the remote
 
-latest_tag=$(git -C "$COZY_PATH" ls-remote --tags origin | grep -v "{}" | awk '{print $2}' | sed 's#refs/tags/##' | sort -V | tail -n 1)
-if [[ -z $latest_tag ]]; then
-  echo "Error: Could not retrieve latest tag."
+COZY_PATH="${COZY_PATH:-$HOME/.local/share/Cozy}"
+
+if [[ ! -d "$COZY_PATH/.git" ]]; then
+  echo "Error: no git repo found at $COZY_PATH" >&2
   exit 1
 fi
 
-# Get local tag
-current_tag=$(git -C "$COZY_PATH" describe --tags $(git -C "$COZY_PATH" rev-list --tags --max-count=1))
-if [[ -z $current_tag ]]; then
-  echo "Error: Could not retrieve current tag."
+local_head=$(git -C "$COZY_PATH" rev-parse HEAD 2>/dev/null || true)
+if [[ -z $local_head ]]; then
+  echo "Error: could not read local HEAD" >&2
   exit 1
 fi
 
-if [[ $current_tag != $latest_tag ]]; then
-  echo "Cozy update available ($latest_tag)"
+# Resolve the remote HEAD (or main/master) directly from the remote instead of
+# trusting local tags, which may be stale or absent on this checkout.
+remote_head=""
+for ref in HEAD refs/heads/main refs/heads/master; do
+  remote_head=$(git -C "$COZY_PATH" ls-remote origin "$ref" 2>/dev/null | awk 'NR == 1 { print $1 }')
+  [[ -n $remote_head ]] && break
+done
+if [[ -z $remote_head ]]; then
+  echo "Error: could not retrieve the latest remote revision" >&2
+  exit 1
+fi
+
+latest_tag=$(git -C "$COZY_PATH" ls-remote --tags --refs origin 2>/dev/null \
+  | awk '{ print $2 }' | sed 's#refs/tags/##' | sort -V | tail -n 1)
+label="${latest_tag:-${remote_head:0:7}}"
+
+if [[ $local_head != "$remote_head" ]]; then
+  echo "Cozy update available ($label)"
   exit 0
 else
-  echo "Cozy is up to date ($current_tag)"
+  echo "Cozy is up to date ($label)"
   exit 1
 fi

@@ -18,13 +18,24 @@ set_loglevel_file() {
   [[ -f "$file" ]] || return 0
   if sudo grep -q 'loglevel=' "$file"; then
     sudo sed -i -E 's/loglevel=[0-9]+/loglevel=3/g' "$file"
-  else
-    # Append loglevel=3 to kernel cmdline line where appropriate.
-    if grep -q 'KERNEL_CMDLINE' "$file"; then
-      sudo sed -i -E 's/(KERNEL_CMDLINE\[default\]\+="[^"]*)"/\1 loglevel=3"/' "$file" || true
-    else
-      printf ' %s\n' "loglevel=3" | sudo tee -a "$file" >/dev/null
+  elif sudo grep -q 'KERNEL_CMDLINE' "$file"; then
+    sudo sed -i -E 's/(KERNEL_CMDLINE\[default\]\+="[^"]*)"/\1 loglevel=3"/' "$file" || true
+  elif [[ "$file" == "$CMDLINE_FILE" ]]; then
+    # /etc/kernel/cmdline is a single line of parameters: extend that line,
+    # never add a second one (would make an invalid kernel command line).
+    local lines
+    lines=$(sudo awk 'END {print NR}' "$file")
+    if (( lines > 1 )); then
+      warn "$file has multiple lines — refusing to append loglevel=3"
+      return 0
     fi
+    if sudo grep -q '[^[:space:]]' "$file"; then
+      sudo sed -i -E 's/[[:space:]]+$//; s/$/ loglevel=3/' "$file"
+    else
+      printf 'loglevel=3\n' | sudo tee "$file" >/dev/null
+    fi
+  else
+    printf ' %s\n' "loglevel=3" | sudo tee -a "$file" >/dev/null
   fi
   ok "Normalized loglevel=3 in $file"
 }

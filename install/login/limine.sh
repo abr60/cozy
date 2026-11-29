@@ -11,6 +11,25 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/helpers.sh"
 
 section "Limine Bootloader Config"
 
+# ─── Preflight: refuse to touch a system that cannot use this setup ───────────
+if [[ ! -r /etc/arch-release ]] || ! command -v pacman &>/dev/null; then
+  die "Limine setup requires Arch Linux with pacman"
+fi
+if [[ ! -d /sys/firmware/efi ]]; then
+  die "Limine setup requires a UEFI boot (no /sys/firmware/efi)"
+fi
+
+ESP_FOUND=""
+for esp in /boot /boot/efi /efi; do
+  [[ -d "$esp" ]] || continue
+  if findmnt -n "$esp" &>/dev/null; then
+    ESP_FOUND="$esp"
+    break
+  fi
+done
+[[ -n "$ESP_FOUND" ]] || die "No mounted EFI System Partition found in /boot, /boot/efi or /efi"
+ok "Preflight passed (Arch, UEFI, ESP at $ESP_FOUND)"
+
 COZY_DIR="${COZY_DIR:-$HOME/.local/share/Cozy}"
 DEFAULT_CONF="$COZY_DIR/default/limine/default.conf"
 LIMINE_HEADER="$COZY_DIR/default/limine/limine.conf"
@@ -27,7 +46,8 @@ extract_cmdline() {
   for cfg in /boot/EFI/arch-limine/limine.conf /boot/EFI/BOOT/limine.conf \
              /boot/EFI/limine/limine.conf /boot/limine/limine.conf /boot/limine.conf; do
     if [[ -f "$cfg" ]]; then
-      cmdline=$(grep "^[[:space:]]*cmdline:" "$cfg" | head -1 | sed 's/^[[:space:]]*cmdline:[[:space:]]*//')
+      # grep exits 1 when there is no cmdline line; do not let pipefail abort us.
+      cmdline=$(grep "^[[:space:]]*cmdline:" "$cfg" 2>/dev/null | head -1 | sed 's/^[[:space:]]*cmdline:[[:space:]]*//' || true)
       [[ -n "$cmdline" ]] && { echo "$cmdline"; return 0; }
     fi
   done
@@ -68,16 +88,44 @@ if is_btrfs_root; then
 fi
 
 # ─── Validate templates ──────────────────────────────────────────────────────
-[[ -f "$DEFAULT_CONF" ]] || { err "Missing $DEFAULT_CONF"; exit 1; }
-[[ -f "$LIMINE_HEADER" ]] || { err "Missing $LIMINE_HEADER"; exit 1; }
+[[ -f "$DEFAULT_CONF" ]] || die "Missing $DEFAULT_CONF"
+[[ -f "$LIMINE_HEADER" ]] || die "Missing $LIMINE_HEADER"
 
 # ─── Build /etc/default/limine (Omarchy mechanism, Cozy-branded) ─────────────
 CMDLINE=$(extract_cmdline)
-[[ -n "$CMDLINE" ]] || { err "Could not determine kernel cmdline"; exit 1; }
+[[ -n "$CMDLINE" ]] || die "Could not determine kernel cmdline"
+if [[ "$CMDLINE" != *root=* && "$CMDLINE" != *cryptdevice=* ]]; then
+  die "Captured kernel cmdline lacks root= or cryptdevice=: $CMDLINE"
+fi
+
+STAMP="$(date +%Y%m%d-%H%M%S)"
+TMP_DIR="$(mktemp -d)"
+STAGED_CONF="$TMP_DIR/limine.conf"
+ROLLBACK_NEEDED=1
+HAD_LIMINE_CONF=0
+
+if [[ -f "$LIMINE_CONF" ]]; then
+  HAD_LIMINE_CONF=1
+  sudo cp -a "$LIMINE_CONF" "${LIMINE_CONF}.bak.cozy.$STAMP"
+fi
+
+cleanup() {
+  rm -rf "$TMP_DIR"
+  if [[ "$ROLLBACK_NEEDED" == "1" ]]; then
+    if [[ "$HAD_LIMINE_CONF" == "1" ]]; then
+      sudo cp -a "${LIMINE_CONF}.bak.cozy.$STAMP" "$LIMINE_CONF" 2>/dev/null || true
+    else
+      sudo rm -f "$LIMINE_CONF" 2>/dev/null || true
+    fi
+  fi
+}
+trap cleanup EXIT
 
 sudo mkdir -p /etc/default
-tmp_default=$(mktemp)
-trap 'rm -f "$tmp_default"' EXIT
+if [[ -f /etc/default/limine ]]; then
+  sudo cp -a /etc/default/limine "/etc/default/limine.bak.cozy.$STAMP"
+fi
+tmp_default="$TMP_DIR/default.conf"
 cp "$DEFAULT_CONF" "$tmp_default"
 # Replace placeholder with captured cmdline; keep it literal.
 python3 - "$tmp_default" "$CMDLINE" <<'PY'
@@ -96,14 +144,55 @@ ok "Wrote /etc/default/limine"
 # We intentionally do not append them into /etc/default/limine to avoid duplicate
 # KERNEL_CMDLINE entries.
 
-# ─── Deploy limine.conf header ───────────────────────────────────────────────
-# Keep a backup of existing config before overwriting.
-if [[ -f "$LIMINE_CONF" ]]; then
-  sudo cp -a "$LIMINE_CONF" "${LIMINE_CONF}.bak.cozy"
+# ─── Generate boot entries first, then deploy Cozy's config ───────────────────
+# limine-entry-tool writes to $ESP_PATH/limine.conf, so the live config is the
+# staging area. If it does not exist yet, seed it with the Cozy header so the
+# generator has a valid file to append entries to.
+if [[ ! -f "$LIMINE_CONF" ]]; then
+  sudo cp "$LIMINE_HEADER" "$LIMINE_CONF"
 fi
-sudo cp "$LIMINE_HEADER" "$LIMINE_CONF"
+
+GENERATED=0
+if command -v limine-update &>/dev/null; then
+  sudo limine-update
+  GENERATED=1
+  ok "limine-update completed"
+elif command -v limine-mkinitcpio &>/dev/null; then
+  sudo limine-mkinitcpio
+  GENERATED=1
+  ok "limine-mkinitcpio completed"
+else
+  warn "Neither limine-update nor limine-mkinitcpio found"
+fi
+
+# ─── Snapper sync refresh (adds snapshot entries before we validate) ──────────
+if (( GENERATED )) && command -v limine-snapper-sync &>/dev/null; then
+  sudo limine-snapper-sync || warn "limine-snapper-sync failed"
+fi
+
+# Copy the generated config out of /boot and require real boot entries before
+# replacing it with the Cozy header. A header-only config would leave no boot
+# menu at all.
+sudo cp -a "$LIMINE_CONF" "$STAGED_CONF"
+sudo chmod 644 "$STAGED_CONF"
+if ! grep -Eq '^/' "$STAGED_CONF"; then
+  die "No boot entries generated in $LIMINE_CONF — refusing to deploy Cozy config"
+fi
+
+# Keep every generated entry, drop the previous header.
+awk 'seen || /^\// { seen = 1; print }' "$STAGED_CONF" > "$TMP_DIR/entries.conf"
+[[ -s "$TMP_DIR/entries.conf" ]] || die "Generated entry section is empty"
+
+{
+  cat "$LIMINE_HEADER"
+  printf '\n'
+  cat "$TMP_DIR/entries.conf"
+} > "$TMP_DIR/final.conf"
+grep -Eq '^/' "$TMP_DIR/final.conf" || die "Final Limine config has no boot entries"
+
+sudo cp "$TMP_DIR/final.conf" "$LIMINE_CONF"
 sudo chmod 644 "$LIMINE_CONF"
-ok "Deployed Limine header to $LIMINE_CONF"
+ok "Deployed Limine config with generated boot entries"
 
 # ─── Optional background ─────────────────────────────────────────────────────
 if [[ -f "$COZY_DIR/default/limine/limine.png" ]]; then
@@ -137,31 +226,11 @@ for hook in /usr/share/libalpm/hooks/90-mkinitcpio-install.hook.disabled \
   fi
 done
 
-# ─── Build UKI / boot entries ────────────────────────────────────────────────
-if command -v limine-update &>/dev/null; then
-  sudo limine-update
-  ok "limine-update completed"
-elif command -v limine-mkinitcpio &>/dev/null; then
-  sudo limine-mkinitcpio
-  ok "limine-mkinitcpio completed"
-else
-  warn "Neither limine-update nor limine-mkinitcpio found; skipping UKI rebuild"
-fi
-
-if ! grep -q "^/+" "$LIMINE_CONF" 2>/dev/null; then
-  warn "No boot entries detected in $LIMINE_CONF after rebuild"
-fi
-
-# ─── Snapper sync refresh ────────────────────────────────────────────────────
-if command -v limine-snapper-sync &>/dev/null; then
-  sudo limine-snapper-sync || warn "limine-snapper-sync failed"
-fi
-
 # ─── EFI registration / cleanup (guarded) ────────────────────────────────────
 if [[ -d /sys/firmware/efi ]] && command -v limine-install &>/dev/null; then
   sudo limine-install || warn "limine-install failed"
   if command -v efibootmgr &>/dev/null; then
-    # Remove stale archinstall Limine entry only when we have a Limine/Cozy entry present.
+    # Remove stale archinstall Limine entry only when a Limine/Cozy entry is present.
     if efibootmgr | grep -Eq 'Limine|Cozy'; then
       while IFS= read -r bootnum; do
         sudo efibootmgr -b "$bootnum" -B >/dev/null 2>&1 || true
@@ -170,4 +239,5 @@ if [[ -d /sys/firmware/efi ]] && command -v limine-install &>/dev/null; then
   fi
 fi
 
-ok "Limine setup complete"
+ROLLBACK_NEEDED=0
+ok "Limine setup complete — boot entries verified in $LIMINE_CONF"

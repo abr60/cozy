@@ -1,6 +1,7 @@
 # Archinstall: NO profile. Select: linux-lts, Limine, Btrfs, zram,
-# NetworkManager (iwd backend), PipeWire. Intel graphics and
-# power-profiles-daemon come from this list, so skip them there.
+# NetworkManager (iwd backend), PipeWire. power-profiles-daemon comes from
+# this list, so skip it there. Intel-only drivers are opt-in extras:
+#   bash install/packaging/packages extra --tag intel
 
 # --- Session ---
 hyprland
@@ -59,8 +60,6 @@ ly
 
 # --- Graphics, Audio, Bluetooth, Power & Firmware ---
 mesa
-vulkan-intel
-intel-media-driver
 sof-firmware
 pipewire-jack
 bluez
@@ -162,96 +161,6 @@ mpd
 mpd-mpris
 rmpc
 cava
-blueman
-wiremix
-
-# --- Applications ---
-zathura
-zathura-pdf-mupdf
-mpv
-loupe
-keepassxc
-libreoffice-still
-tesseract-data-eng
-ttf-liberation
-ttf-carlito
-ttf-caladea
-zenity
-
-# --- Files ---
-yazi
-7zip
-resvg
-imagemagick
-chafa
-ffmpeg
-poppler
-thunar
-thunar-archive-plugin
-file-roller
-gvfs-mtp
-udisks2
-ntfs-3g
-
-# --- Theme, Fonts & Network ---
-adw-gtk-theme
-papirus-icon-theme
-matugen
-reflector
-noto-fonts
-noto-fonts-emoji
-ttf-jetbrains-mono-nerd
-otf-font-awesome
-
-# --- Neovim / LazyVim ---
-neovim
-git
-base-devel
-tree-sitter-cli
-ripgrep
-fd
-fzf
-lazygit
-curl
-unzip
-aria2
-nodejs
-npm
-
-# --- Basics ---
-xdg-user-dirs
-man-db
-btop
-pacman-contrib
-
-# --- Boot & Snapshots ---
-snapper
-snap-pac
-
-# --- Shell ---
-zsh
-zoxide
-bat
-eza
-jq
-
-# --- Android, VPN/DNS/Firewall, Fingerprint, Bengali & Music ---
-android-tools
-android-udev
-ufw
-wireguard-tools
-systemd-resolvconf
-fprintd
-fcitx5
-fcitx5-gtk
-fcitx5-qt
-fcitx5-configtool
-fcitx5-m17n
-mpd
-mpd-mpris
-rmpc
-cava
-blueman
 wiremix
 
 # --- Extra packages (added beyond pkgs-core baseline) ---
@@ -269,4 +178,3 @@ swayosd
 thinkfan
 thinkfan-cli
 waydroid
-wiremix

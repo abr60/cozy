@@ -20,13 +20,26 @@ fi
 
 load_backup_session
 
+COPIED_FILES=()
 for f in "$PAM_SOURCE"/*; do
+    [[ -f "$f" ]] || continue
     fname=$(basename "$f")
-    backup_file "$PAM_DEST/$fname"
+    if backup_file "$PAM_DEST/$fname"; then
+        COPIED_FILES+=("$fname")
+    else
+        warn "Skipping PAM file without a backup: $fname"
+    fi
 done
 
+if (( ${#COPIED_FILES[@]} == 0 )); then
+    warn "No PAM files to install"
+    exit 0
+fi
+
 msg "Copying PAM files → $PAM_DEST"
-sudo cp "$PAM_SOURCE/"* "$PAM_DEST/"
-sudo chmod 644 "$PAM_DEST/"*
+for fname in "${COPIED_FILES[@]}"; do
+    sudo cp -- "$PAM_SOURCE/$fname" "$PAM_DEST/$fname"
+    sudo chmod 644 "$PAM_DEST/$fname"
+done
 
 ok "PAM files installed"

@@ -1,38 +1,46 @@
 #!/usr/bin/env bash
+# install/extras/spicetify.sh — Apply the Cozy Spicetify theme to Spotify
+# =============================================================================
 
-# Exit immediately if a command exits with a non-zero status
-set -e
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/helpers.sh"
+
+section "Spicetify"
 
 THEME_DIR="$HOME/.config/spicetify/Themes/caelestia"
 TEMPLATE_DIR="$HOME/.config/matugen/templates"
 
-# 1. Verification
-if [[ ! -f "$THEME_DIR/user.css" ]]; then
-    echo "Error: user.css is missing in $THEME_DIR"
-    exit 1
+[[ -f "$THEME_DIR/user.css" ]] || die "user.css is missing in $THEME_DIR"
+[[ -f "$TEMPLATE_DIR/spicetify.ini" ]] || die "spicetify.ini is missing in $TEMPLATE_DIR"
+command -v spicetify &>/dev/null || die "spicetify is not installed — install it before applying the theme"
+if ! command -v spotify &>/dev/null && [[ ! -x /opt/spotify/spotify ]]; then
+    die "Spotify is not installed — install it before applying the theme"
 fi
 
-if [[ ! -f "$TEMPLATE_DIR/spicetify.ini" ]]; then
-    echo "Error: spicetify.ini is missing in $TEMPLATE_DIR"
+FAILED=false
+run_spicetify() {
+    local label="$1"; shift
+    if "$@"; then
+        ok "$label"
+    else
+        warn "$label failed"
+        FAILED=true
+    fi
+}
+
+# Never make /opt/spotify world-writable: Spicetify works from the user's
+# config directory, and loosening system directories is both unnecessary and
+# a security risk.
+msg "Clearing stale Spicetify backups..."
+run_spicetify "spicetify restore backup" spicetify restore backup
+run_spicetify "spicetify clear" spicetify clear
+
+msg "Applying the caelestia theme..."
+run_spicetify "spicetify config" spicetify config current_theme caelestia color_scheme caelestia inject_css 1 replace_colors 1
+run_spicetify "spicetify backup apply" spicetify backup apply
+
+if $FAILED; then
+    err "Spicetify pipeline had errors — theme may not be applied"
     exit 1
 fi
-
-# 2. Permissions
-echo "Granting write permissions to Spotify directories..."
-sudo chmod a+wr /opt/spotify
-sudo chmod a+wr -R /opt/spotify/Apps
-
-# 3. Automation
-echo "Initializing Spicetify configuration..."
-
-# Clear any stale or mismatched backups gracefully
-spicetify restore backup || true
-spicetify clear || true
-
-# Apply target configurations
-spicetify config current_theme caelestia color_scheme caelestia inject_css 1 replace_colors 1
-
-# Execute backup and apply the patches
-spicetify backup apply
-
-echo "Spicetify pipeline successfully initialized."
+ok "Spicetify pipeline successfully initialized."

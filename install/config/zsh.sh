@@ -15,59 +15,63 @@ ZSH_CUSTOM="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}"
 
 # ─── Oh My Zsh ────────────────────────────────────────────────────────────────
 if [[ ! -d "$HOME/.oh-my-zsh" ]]; then
-    msg "Installing Oh My Zsh..."
-    sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended
-    ok "Oh My Zsh installed"
+  msg "Installing Oh My Zsh..."
+  if ! OMZ_INSTALLER=$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh); then
+    die "Could not download the Oh My Zsh installer"
+  fi
+  [[ -n "$OMZ_INSTALLER" ]] || die "Oh My Zsh installer download was empty"
+  sh -c "$OMZ_INSTALLER" "" --unattended || die "Oh My Zsh installer failed"
+  ok "Oh My Zsh installed"
 else
-    ok "Oh My Zsh already installed"
+  ok "Oh My Zsh already installed"
 fi
 
 # ─── Plugins ──────────────────────────────────────────────────────────────────
 if [[ ! -d "$ZSH_CUSTOM/plugins/zsh-autosuggestions" ]]; then
-    spinner "Installing zsh-autosuggestions..." \
-        git clone --depth=1 https://github.com/zsh-users/zsh-autosuggestions \
-        "$ZSH_CUSTOM/plugins/zsh-autosuggestions"
-    ok "zsh-autosuggestions installed"
+  spinner "Installing zsh-autosuggestions..." \
+    git clone --depth=1 https://github.com/zsh-users/zsh-autosuggestions \
+    "$ZSH_CUSTOM/plugins/zsh-autosuggestions"
+  ok "zsh-autosuggestions installed"
 else
-    ok "zsh-autosuggestions already installed"
+  ok "zsh-autosuggestions already installed"
 fi
 
 if [[ ! -d "$ZSH_CUSTOM/plugins/fast-syntax-highlighting" ]]; then
-    spinner "Installing fast-syntax-highlighting..." \
-        git clone --depth=1 https://github.com/zdharma-continuum/fast-syntax-highlighting \
-        "$ZSH_CUSTOM/plugins/fast-syntax-highlighting"
-    ok "fast-syntax-highlighting installed"
+  spinner "Installing fast-syntax-highlighting..." \
+    git clone --depth=1 https://github.com/zdharma-continuum/fast-syntax-highlighting \
+    "$ZSH_CUSTOM/plugins/fast-syntax-highlighting"
+  ok "fast-syntax-highlighting installed"
 else
-    ok "fast-syntax-highlighting already installed"
+  ok "fast-syntax-highlighting already installed"
 fi
 
-# ─── Symlink ~/zshrc → Cozy/zshrc ──────────────────────────────────────────
+# ─── Symlink ~/zshrc → Cozy/zshrc ───────────────────────────────────────────
 if [[ -d "$ZSH_DOTS_DIR" ]]; then
-    remove_path "$ZSHRC_LINK"
-    ln -sfn --relative "$ZSH_DOTS_DIR" "$ZSHRC_LINK"
-    ok "Symlinked ~/zshrc → $ZSH_DOTS_DIR"
+  remove_path "$ZSHRC_LINK"
+  ln -sfn --relative "$ZSH_DOTS_DIR" "$ZSHRC_LINK"
+  ok "Symlinked ~/zshrc → $ZSH_DOTS_DIR"
 else
-    warn "zshrc folder not found at $ZSH_DOTS_DIR — skipping"
+  warn "zshrc folder not found at $ZSH_DOTS_DIR — skipping"
 fi
 
 # ─── Symlink ~/.zshrc → ~/zshrc/rc ───────────────────────────────────────────
 if [[ -f "$ZSHRC_LINK/rc" ]]; then
-    [[ -f "$HOME/.zshrc" && ! -L "$HOME/.zshrc" ]] && rm "$HOME/.zshrc"
-    ln -sfn --relative "$ZSHRC_LINK/rc" "$HOME/.zshrc"
-    ok "Symlinked ~/.zshrc → ~/zshrc/rc"
+  [[ -f "$HOME/.zshrc" && ! -L "$HOME/.zshrc" ]] && rm "$HOME/.zshrc"
+  ln -sfn --relative "$ZSHRC_LINK/rc" "$HOME/.zshrc"
+  ok "Symlinked ~/.zshrc → ~/zshrc/rc"
 else
-    warn "rc file not found at $ZSHRC_LINK/rc — skipping"
+  warn "rc file not found at $ZSHRC_LINK/rc — skipping"
 fi
 
 # ─── Default shell ────────────────────────────────────────────────────────────
 ZSH_PATH=$(command -v zsh 2>/dev/null || true)
 if [[ -z "$ZSH_PATH" ]]; then
-    warn "zsh not found — skipping shell change"
-    exit 0
+  warn "zsh not found — skipping shell change"
+  exit 0
 fi
 
 if [[ "$SHELL" != "$ZSH_PATH" ]]; then
-    sudo chsh -s "$ZSH_PATH" "$USER" && ok "Default shell set to $ZSH_PATH"
+  sudo chsh -s "$ZSH_PATH" "$USER" && ok "Default shell set to $ZSH_PATH"
 else
-    ok "Shell already set to zsh"
+  ok "Shell already set to zsh"
 fi

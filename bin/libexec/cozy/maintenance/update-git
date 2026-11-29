@@ -12,10 +12,21 @@ if [[ ! -d "$COZY_PATH/.git" ]]; then
   exit 0
 fi
 
+# Always restore Hyprland's debug keyword (and reload the updated config),
+# even when the pull fails.
+cleanup() {
+  hyprctl reload &>/dev/null || true
+  hyprctl keyword debug:suppress_errors false &>/dev/null || true
+}
+trap cleanup EXIT
+
 # Suppress Hyprland config errors while git updates default config files mid-pull
 hyprctl keyword debug:suppress_errors true &>/dev/null || true
 
 git -C "$COZY_PATH" pull --autostash
-git -C "$COZY_PATH" --no-pager diff --check || git -C "$COZY_PATH" reset --merge
 
-hyprctl reload &>/dev/null || true
+# `diff --check` reports whitespace warnings, not a reason to throw away
+# working-tree changes with `git reset --merge`.
+if ! git -C "$COZY_PATH" --no-pager diff --check; then
+  echo "Warning: whitespace issues in local changes — leaving them untouched" >&2
+fi

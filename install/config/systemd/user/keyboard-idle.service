@@ -9,7 +9,8 @@ PartOf=graphical-session.target
 Type=simple
 # KillMode=process ensures the Python process survives the oneshot check
 KillMode=process
-ExecStart=%h/.local/share/Cozy/bin/keyboard-idle
+# Template: install/hardware/keyboard-idle.sh replaces @COZY_PATH@ with the active COZY_PATH.
+ExecStart=@COZY_PATH@/bin/keyboard-idle
 Restart=on-failure
 RestartSec=5
 

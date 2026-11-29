@@ -1,24 +1,27 @@
 #!/bin/bash
 
-# cozy:summary=Ensure all default .desktop, web apps, TUIs, and npx wrappers are installed.
+# cozy:summary=Ensure all default .desktop files and web app launchers are installed.
+
+COZY_PATH="${COZY_PATH:-$HOME/.local/share/Cozy}"
 
 mkdir -p ~/.local/share/icons/hicolor/48x48/apps/
-cp ~/.local/share/Cozy/applications/icons/*.png ~/.local/share/icons/hicolor/48x48/apps/
+cp "$COZY_PATH/applications/icons/"*.png ~/.local/share/icons/hicolor/48x48/apps/
 gtk-update-icon-cache ~/.local/share/icons/hicolor &>/dev/null
 
 # Copy .desktop declarations
 mkdir -p ~/.local/share/applications
-cp ~/.local/share/Cozy/applications/*.desktop ~/.local/share/applications/
-cp ~/.local/share/Cozy/applications/hidden/*.desktop ~/.local/share/applications/
+cp "$COZY_PATH/applications/"*.desktop ~/.local/share/applications/
+cp "$COZY_PATH/applications/hidden/"*.desktop ~/.local/share/applications/
 
 if cmd-present foot; then
-  cp ~/.local/share/Cozy/default/foot/foot.desktop ~/.local/share/applications/
+  cp "$COZY_PATH/default/foot/foot.desktop" ~/.local/share/applications/
 fi
 
-# Refresh the webapps, TUIs, and npx wrappers
-bash $COZY_PATH/install/packaging/icons.sh
-bash $COZY_PATH/install/packaging/webapps.sh
-bash $COZY_PATH/install/packaging/tuis.sh
-bash $COZY_PATH/install/packaging/npx.sh
+# Refresh web app launchers
+if [[ -f "$COZY_PATH/install/packaging/webapps.sh" ]]; then
+  bash "$COZY_PATH/install/packaging/webapps.sh"
+else
+  echo "webapps.sh not found at $COZY_PATH/install/packaging/webapps.sh — skipping" >&2
+fi
 
 update-desktop-database ~/.local/share/applications

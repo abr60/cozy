@@ -45,7 +45,7 @@ fi
 
 # ─── Normal Install Mode ──────────────────────────────────────────────────────
 section "Hyprexpo Plugin"
-sudo-keepalive &
+PLUGIN_FAILED=false
 TOTAL=6; STEP=0
 step() { (( STEP++ )) || true; msg "[$STEP/$TOTAL] $*"; }
 
@@ -58,20 +58,35 @@ else
 fi
 
 if ! command -v hyprpm &>/dev/null; then
-    warn "hyprpm not found — aborting"
-    exit 0
+    die "hyprpm not found — install hyprland plugins first"
 fi
 
 step "Updating hyprpm..."
 hyprpm update && ok "Done" || warn "hyprpm update failed — continuing"
 
 step "Adding hyprexpo repo..."
-hyprpm add "https://github.com/sandwichfarm/hyprexpo" 2>/dev/null || true
-ok "Done"
+if hyprpm list 2>/dev/null | grep -qi hyprexpo; then
+    ok "hyprexpo repo already present"
+elif hyprpm add "https://github.com/sandwichfarm/hyprexpo"; then
+    ok "hyprexpo repo added"
+else
+    err "Failed to add the hyprexpo repo"
+    PLUGIN_FAILED=true
+fi
 
 step "Enabling hyprexpo..."
-hyprpm enable hyprexpo && ok "Done" || warn "Failed to enable hyprexpo"
-hyprpm reload          && ok "Plugins reloaded" || warn "hyprpm reload failed"
+if hyprpm enable hyprexpo; then
+    ok "Done"
+else
+    err "Failed to enable hyprexpo"
+    PLUGIN_FAILED=true
+fi
+if hyprpm reload; then
+    ok "Plugins reloaded"
+else
+    err "hyprpm reload failed"
+    PLUGIN_FAILED=true
+fi
 
 step "Updating plugins.lua..."
 if grep -q '^--require("hypr.plugins.hyprexpo")' "$PLUGINS_LUA"; then
@@ -92,3 +107,8 @@ else
 fi
 
 hyprctl reload && ok "Hyprland reloaded" || warn "hyprctl reload failed"
+
+if $PLUGIN_FAILED; then
+    die "Hyprexpo plugin setup failed — review the errors above"
+fi
+ok "Hyprexpo plugin setup complete"

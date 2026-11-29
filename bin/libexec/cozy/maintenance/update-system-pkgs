@@ -6,4 +6,27 @@
 set -e
 
 echo -e "\e[32m\nUpdate system packages\e[0m"
+
+kernel_pkgs=()
+while IFS= read -r pkg; do
+  [[ -n "$pkg" ]] && kernel_pkgs+=("$pkg")
+done < <(pacman -Qqs '^linux(-zen|-lts|-hardened)?$' 2>/dev/null || true)
+
+before=""
+if ((${#kernel_pkgs[@]} > 0)); then
+  before=$(pacman -Q "${kernel_pkgs[@]}" 2>/dev/null || true)
+fi
+
 sudo pacman -Syyu --noconfirm
+
+after=""
+if ((${#kernel_pkgs[@]} > 0)); then
+  after=$(pacman -Q "${kernel_pkgs[@]}" 2>/dev/null || true)
+fi
+
+if [[ -n "$after" && "$after" != "$before" ]]; then
+  state_dir="$HOME/.local/state/Cozy"
+  mkdir -p "$state_dir"
+  touch "$state_dir/kernel-update-required"
+  echo "Kernel packages changed — reboot marker set at $state_dir/kernel-update-required"
+fi

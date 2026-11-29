@@ -1,5 +1,14 @@
 #!/bin/bash
+# cozy:summary=Refresh system packages with pacman (no Cozy git update)
+# Note: this only updates system packages. Cozy itself is handled by the
+# update, update-git, update-branch or $COZY_PATH/update.sh commands.
+
 set -e
+
+cleanup() {
+  hyprctl dispatch tagwindow -- -noidle &>/dev/null || true
+}
+trap cleanup EXIT
+
 hyprctl dispatch tagwindow +noidle &>/dev/null || true
 sudo pacman -Syu
-hyprctl dispatch tagwindow -- -noidle &>/dev/null || true
