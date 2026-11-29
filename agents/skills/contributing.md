@@ -5,6 +5,7 @@ Read this before changing the Cozy repository itself. End-user customization fol
 
 - Repo: `git@github.com:abr60/cozy.git` (`$COZY_PATH`, branch `main`, remote `origin`). Public.
 - Helpers: `install/lib/helpers.sh` — `section/msg/ok/warn/err/die`, `ensure_installed`, `is_installed` (`pacman -Q`), `run_step <script> <label> [critical]`, `COZY_DIR`, colors, `print_logo`, `gum` prompts, `enable_system_service`/`enable_user_service`.
+- Progress: `install/lib/progress.sh` renders `[step/total]`, a coarse ETA, a result per step, and one final summary; `install/lib/steps.sh` is the shared step list for `setup.sh` and `update.sh`.
 - Install flow: `setup.sh` → packages → shell (zsh) → dotfiles (stow) → system/hardware/services → login (Ly, Limine, Plymouth, agents).
 - Update flow: `update.sh` (remote-first: `git fetch` + re-apply, then boot sync, config symlinks, reload UI). Logs to `~/.local/state/Cozy/update-report.txt`.
 - Adding a shipped skill: create `default/agents/skills/<name>/SKILL.md` with YAML `name:` and folded `description:`, add companion guides, then run `cozy agent skills link`. See [`skill-authoring.md`](skill-authoring.md).

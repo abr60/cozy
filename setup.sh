@@ -15,6 +15,13 @@ export INSTALL_DIR="$DOTS_DIR/install"
 
 source "$INSTALL_DIR/lib/helpers.sh"
 source "$INSTALL_DIR/lib/backup.sh"
+source "$INSTALL_DIR/lib/progress.sh"
+source "$INSTALL_DIR/lib/steps.sh"
+
+STAMP="$(date +%Y%m%d-%H%M%S)"
+PROGRESS_LOG="$HOME/.local/state/Cozy/logs/setup-$STAMP.log"
+progress_init "${#SETUP_STEPS[@]}" "$PROGRESS_LOG" "" \
+  "$(progress_steps_total "${SETUP_STEPS[@]}")"
 
 # ==========================================
 # 1. PLAIN-TEXT PREFLIGHT (before any package install)
@@ -33,6 +40,8 @@ echo "Optional steps (GPU drivers, plugins, wallpapers, Git identity, Howdy,"
 echo "Spicetify etc.) are set up separately by post-install.sh."
 echo ""
 echo "A missing dependency (gum) is installed with sudo pacman."
+echo "Progress appears as [step/total]; full output is logged to:"
+echo "  $PROGRESS_LOG"
 if ! read -rp "Proceed and install missing dependencies? [y/N] " reply; then
     echo ""
     msg "Aborted."
@@ -92,77 +101,20 @@ ok "Permissions set"
 # ==========================================
 # 5. RUN INSTALL STEPS
 # ==========================================
-START_TIME=$SECONDS
-
-# ── Packages ──────────────────────────────────────────────────────────────────
-run_step "packaging/packages"             "Installing core packages"        true
-
-# ── Shell ─────────────────────────────────────────────────────────────────────
-run_step "config/zsh.sh"                  "Setting up Zsh"                  false || true
-
-# ── Configs & dotfiles ────────────────────────────────────────────────────────
-run_step "config/dotfiles.sh"             "Symlinking config files"         true
-
-run_step "extras/plugins.sh" "Cleaning plugin configs" false "" --clean || true
-
-run_step "config/applications.sh"         "Setting up applications"         false || true
-
-# ── System tweaks ─────────────────────────────────────────────────────────────
-run_step "system/fd-limit.sh"             "File descriptor limits"          false || true
-run_step "system/file-watchers.sh"        "File watchers"                   false || true
-run_step "system/sudo-tries.sh"           "Sudo tries"                      false || true
-run_step "system/input-group.sh"          "Input group"                     false || true
-run_step "system/ssh-flakiness.sh"        "SSH flakiness fix"               false || true
-run_step "system/network.sh"              "Network config"                  false || true
-run_step "system/user-dirs.sh"            "User directories"                false || true
-run_step "system/firewall.sh"             "Firewall"                        false || true
-run_step "system/mimetypes.sh"            "Default apps"                    false || true
-
-# ── Hardware ──────────────────────────────────────────────────────────────────
-run_step "hardware/bluetooth.sh"          "Bluetooth"                       false || true
-run_step "hardware/wifi-powersave.sh"     "WiFi powersave"                  false || true
-run_step "system/battery-timer.sh"        "Battery / screen-time timer"     false || true
-run_step "hardware/fast-shutdown.sh"      "Fast shutdown"                   false || true
-run_step "hardware/unmount-fuse.sh"       "FUSE unmount hook"               false || true
-run_step "hardware/swayosd.sh"            "SwayOSD"                         false || true
-run_step "hardware/recover-monitor.sh"    "Monitor recovery"                false || true
-
-# ── Services ──────────────────────────────────────────────────────────────────
-run_step "services/all.sh"    "services"                 false || true
-run_step "extras/vpn.sh" "WireGuard VPN setup"          false || true
-run_step "hardware/battery-low-hook.sh" "Low-battery hook" false || true
-run_step "hardware/battery-saver.sh"    "Battery saver" false || true
-run_step "hardware/keyboard-idle.sh"    "Keyboard idle" false || true
-
-# ── Login / Boot Stack ────────────────────────────────────────────────────────
-run_step "login/ly.sh"                    "Ly display manager"              false || true
-run_step "login/limine.sh"                "Limine bootloader"               true
-run_step "login/plymouth.sh"              "Plymouth"                        true
-run_step "system/acpi-loglevel.sh"        "ACPI console log level"          false || true
-run_step "login/agents.sh"                "Agent skills and instructions"    false || true
+if ! progress_run_steps "${SETUP_STEPS[@]}"; then
+    progress_summary "Stopped: a required step failed. Check the log above, fix it, then re-run."
+    exit 1
+fi
 
 # ==========================================
 # 6. DONE
 # ==========================================
-DURATION=$(( SECONDS - START_TIME ))
-echo ""
-gum style \
-    --foreground "$C_SUCCESS" --border-foreground "$C_SUCCESS" --border rounded \
-    --align center --width "$TERM_WIDTH" --padding "1 2" \
-    "✓ BASE INSTALL DONE!" \
-    "Finished in ${DURATION}s"
+progress_summary \
+    "Next: bash \"$COZY_PATH/post-install.sh\"" \
+    "Reboot recommended before using the new login stack."
 
 echo ""
-gum style \
-    --foreground "$C_TEAL" \
-    --padding "0 0 0 $PADDING_LEFT" \
-    "  Run the post-install wizard after login:" \
-    "  bash \"$COZY_PATH/post-install.sh\"" \
-    "  Git, timezone, plugins, wallpapers, GPU drivers," \
-    "  Howdy, Spicetify and more."
-
-echo ""
-if gum confirm "Reboot now?"; then
+if ask_yes_no "Reboot now?"; then
     sudo reboot || warn "Reboot failed — reboot manually when ready."
 else
     msg "Reboot skipped — reboot manually when ready."

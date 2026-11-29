@@ -16,11 +16,11 @@ export COZY_DIR="$COZY_PATH"
 export INSTALL_DIR="$DOTS_DIR/install"
 STATE_DIR="$HOME/.local/state/Cozy/post-install"
 LOG_DIR="$HOME/.local/state/Cozy/logs"
-LOG_FILE="$LOG_DIR/post-install.log"
 
 mkdir -p "$STATE_DIR" "$LOG_DIR"
 
 source "$INSTALL_DIR/lib/helpers.sh"
+source "$INSTALL_DIR/lib/progress.sh"
 
 # Every screen below is rendered with gum; install it before first use.
 if ! has_gum; then
@@ -248,29 +248,84 @@ done
 # PHASE 4 — EXECUTE
 # =============================================================================
 
-# Count total steps
-TOTAL=0
-[[ "$DO_EXTRA"       == true ]] && (( TOTAL++ )) || true
-[[ "$DO_GIT"         == true ]] && (( TOTAL++ )) || true
-[[ "$DO_GPU"         == true ]] && (( TOTAL++ )) || true
-[[ "$DO_PLUGINS"     == true ]] && (( TOTAL++ )) || true
-[[ "$DO_FINGERPRINT" == true ]] && (( TOTAL++ )) || true
-[[ "$DO_HOWDY"       == true ]] && (( TOTAL++ )) || true
-[[ "$DO_THINKFAN"    == true ]] && (( TOTAL++ )) || true
-[[ "$DO_EASYEFFECTS" == true ]] && (( TOTAL++ )) || true
-[[ "$DO_WAYDROID"    == true ]] && (( TOTAL++ )) || true
-[[ "$DO_WALLPAPERS"  == true ]] && (( TOTAL++ )) || true
-[[ "$DO_SPICETIFY"   == true ]] && (( TOTAL++ )) || true
-[[ "$DO_SSH"         == true ]] && (( TOTAL++ )) || true
+# Step format: target|group|label|weight-seconds|stream|marker|args
+POST_STEPS=()
+[[ "$DO_EXTRA"       == true ]] && POST_STEPS+=("packaging/packages|Packages|Extra Packages|180|yes|extra-packages|extra")
+[[ "$DO_GIT"         == true ]] && POST_STEPS+=("@git|Identity|Git Identity|2|no|git|")
+[[ "$DO_GPU"         == true ]] && POST_STEPS+=("extras/gpu-driver.sh|Hardware|GPU Drivers|60|yes|gpu-drivers|")
+[[ "$DO_PLUGINS"     == true ]] && POST_STEPS+=("extras/plugins.sh|Plugins|Hyprland Plugins|30|yes|hyprland-plugins|")
+[[ "$DO_FINGERPRINT" == true ]] && POST_STEPS+=("@fingerprint|Login|Fingerprint|45|yes|fingerprint|")
+[[ "$DO_HOWDY"       == true ]] && POST_STEPS+=("extras/howdy.sh|Login|Howdy|60|yes|howdy|")
+[[ "$DO_THINKFAN"    == true ]] && POST_STEPS+=("extras/thinkfan.sh|Hardware|Thinkfan|10|no|thinkfan|")
+[[ "$DO_EASYEFFECTS" == true ]] && POST_STEPS+=("extras/easyeffects.sh|Hardware|EasyEffects|30|yes|easyeffects|")
+[[ "$DO_WAYDROID"    == true ]] && POST_STEPS+=("extras/waydroid.sh|Extras|Waydroid|30|yes|waydroid|")
+[[ "$DO_WALLPAPERS"  == true ]] && POST_STEPS+=("extras/wallpapers.sh|Extras|Wallpapers|60|yes|wallpapers|")
+[[ "$DO_SPICETIFY"   == true ]] && POST_STEPS+=("extras/spicetify.sh|Apps|Spicetify|20|no|spicetify|")
+[[ "$DO_SSH"         == true ]] && POST_STEPS+=("@ssh|Identity|SSH Key|3|no|ssh|")
 
-STEP=0
 NEEDS_REBOOT=false
 
-step_header() {
-    (( STEP++ )) || true
-    echo ""
-    gum style --foreground "$C_MUTED" --padding "0 0 0 $PADDING_LEFT" \
-        "  [$STEP/$TOTAL] $1"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+PROGRESS_LOG="$LOG_DIR/post-install-$STAMP.log"
+progress_init "${#POST_STEPS[@]}" "$PROGRESS_LOG" "" \
+  "$(progress_steps_total "${POST_STEPS[@]}")"
+
+run_post_step() {
+    local step="$1" target group label weight stream marker args
+    IFS='|' read -r target group label weight stream marker args <<< "$step"
+    local -a extra=()
+    if [[ -n "$args" ]]; then
+        read -r -a extra <<< "$args"
+    fi
+
+    case "$target" in
+        @git)
+            progress_begin "$group" "$label" "$weight"
+            if git config --global user.name "$GIT_NAME" &&
+               git config --global user.email "$GIT_EMAIL"; then
+                progress_end ok
+                mark_done "$marker"
+            else
+                progress_end warn "could not set identity"
+            fi
+            ;;
+        @fingerprint)
+            progress_begin "$group" "$label" "$weight"
+            if fprintd-enroll; then
+                progress_end ok
+                mark_done "$marker"
+            else
+                progress_end warn "enrollment failed"
+            fi
+            ;;
+        @ssh)
+            progress_begin "$group" "$label" "$weight"
+            if [[ -e "$HOME/.ssh/id_ed25519" || -L "$HOME/.ssh/id_ed25519" ]]; then
+                progress_end warn "key already exists"
+            elif ssh-keygen -t ed25519 -C "$SSH_EMAIL" -f "$HOME/.ssh/id_ed25519" -N ""; then
+                progress_end ok
+                mark_done "$marker"
+                if [[ -f "$HOME/.ssh/id_ed25519.pub" ]]; then
+                    echo ""
+                    gum style --foreground "$C_TEAL" --padding "0 0 0 $PADDING_LEFT" \
+                        "  Public key (add to GitHub/GitLab):"
+                    echo ""
+                    gum style --foreground "$C_MUTED" --padding "0 0 0 $PADDING_LEFT" \
+                        "$(cat "$HOME/.ssh/id_ed25519.pub")"
+                fi
+            else
+                progress_end warn "key generation failed"
+            fi
+            ;;
+        *)
+            if progress_run "$target" "$label" "$group" "$weight" "$stream" warn "${extra[@]}"; then
+                mark_done "$marker"
+                case "$marker" in
+                    gpu-drivers|hyprland-plugins|waydroid) NEEDS_REBOOT=true ;;
+                esac
+            fi
+            ;;
+    esac
 }
 
 show_screen
@@ -278,154 +333,18 @@ gum style --foreground "$C_PRIMARY" --padding "0 0 0 $PADDING_LEFT" \
     "  Executing..."
 echo ""
 
-START_TIME=$SECONDS
-
-[[ "$DO_EXTRA" == true ]] && {
-    step_header "Extra Packages"
-    if bash "$INSTALL_DIR/packaging/packages" extra; then
-        mark_done "extra-packages"
-    else
-        warn "Extra packages had errors"
-    fi
-}
-
-[[ "$DO_GIT" == true ]] && {
-    step_header "Git Identity"
-    if git config --global user.name "$GIT_NAME" &&
-       git config --global user.email "$GIT_EMAIL"; then
-        mark_done "git"
-        ok "Git identity set"
-    else
-        warn "Git identity could not be set"
-    fi
-}
-
-[[ "$DO_GPU" == true ]] && {
-    step_header "GPU Drivers"
-    if run_step "extras/gpu-driver.sh" "GPU Drivers" false "$LOG_FILE"; then
-        mark_done "gpu-drivers"
-        NEEDS_REBOOT=true
-    else
-        warn "GPU drivers failed — see $LOG_FILE"
-    fi
-}
-
-[[ "$DO_PLUGINS" == true ]] && {
-    step_header "Hyprland Plugins"
-    if run_step "extras/plugins.sh" "Hyprland Plugins" false "$LOG_FILE"; then
-        mark_done "hyprland-plugins"
-        NEEDS_REBOOT=true
-    else
-        warn "Hyprland plugins failed — see $LOG_FILE"
-    fi
-}
-
-[[ "$DO_FINGERPRINT" == true ]] && {
-    step_header "Fingerprint"
-    if fprintd-enroll; then
-        mark_done "fingerprint"
-        ok "Fingerprint enrolled"
-    else
-        warn "Fingerprint had errors"
-    fi
-}
-
-[[ "$DO_HOWDY" == true ]] && {
-    step_header "Howdy"
-    if run_step "extras/howdy.sh" "Howdy" false "$LOG_FILE"; then
-        mark_done "howdy"
-    else
-        warn "Howdy failed — see $LOG_FILE"
-    fi
-}
-
-[[ "$DO_THINKFAN" == true ]] && {
-    step_header "Thinkfan"
-    if run_step "extras/thinkfan.sh" "Thinkfan" false "$LOG_FILE"; then
-        mark_done "thinkfan"
-    else
-        warn "Thinkfan failed — see $LOG_FILE"
-    fi
-}
-
-[[ "$DO_EASYEFFECTS" == true ]] && {
-    step_header "EasyEffects"
-    if run_step "extras/easyeffects.sh" "EasyEffects" false "$LOG_FILE"; then
-        mark_done "easyeffects"
-    else
-        warn "EasyEffects failed — see $LOG_FILE"
-    fi
-}
-
-[[ "$DO_WAYDROID" == true ]] && {
-    step_header "Waydroid"
-    if bash "$INSTALL_DIR/extras/waydroid.sh" >> "$LOG_FILE" 2>&1; then
-        ok "Waydroid setup done"
-        mark_done "waydroid"
-        NEEDS_REBOOT=true
-    else
-        warn "Waydroid setup had errors — see $LOG_FILE"
-    fi
-}
-
-[[ "$DO_WALLPAPERS" == true ]] && {
-    step_header "Wallpapers"
-    if run_step "extras/wallpapers.sh" "Wallpapers" false "$LOG_FILE"; then
-        mark_done "wallpapers"
-    else
-        warn "Wallpapers failed — see $LOG_FILE"
-    fi
-}
-
-[[ "$DO_SPICETIFY" == true ]] && {
-    step_header "Spicetify"
-    if run_step "extras/spicetify.sh" "Spicetify" false "$LOG_FILE"; then
-        mark_done "spicetify"
-    else
-        warn "Spicetify failed — see $LOG_FILE"
-    fi
-}
-
-[[ "$DO_SSH" == true ]] && {
-    step_header "SSH Key"
-    if [[ -e "$HOME/.ssh/id_ed25519" || -L "$HOME/.ssh/id_ed25519" ]]; then
-        warn "SSH key already exists — refusing to overwrite it"
-    elif ssh-keygen -t ed25519 -C "$SSH_EMAIL" -f "$HOME/.ssh/id_ed25519" -N ""; then
-        mark_done "ssh"
-        if [[ -f "$HOME/.ssh/id_ed25519.pub" ]]; then
-            echo ""
-            gum style --foreground "$C_TEAL" --padding "0 0 0 $PADDING_LEFT" \
-                "  Public key (add to GitHub/GitLab):"
-            echo ""
-            gum style --foreground "$C_MUTED" --padding "0 0 0 $PADDING_LEFT" \
-                "$(cat "$HOME/.ssh/id_ed25519.pub")"
-        fi
-        ok "SSH key generated"
-    else
-        warn "SSH key generation failed"
-    fi
-}
+for step in "${POST_STEPS[@]}"; do
+    run_post_step "$step"
+done
 
 # =============================================================================
 # DONE
-# =============================================================================
-DURATION=$(( SECONDS - START_TIME ))
-echo ""
-gum style --foreground "$C_SUCCESS" --padding "0 0 0 $PADDING_LEFT" \
-    "  ✓ Done in ${DURATION}s"
-
-echo ""
-gum style --foreground "$C_MUTED" --padding "0 0 0 $PADDING_LEFT" \
-    "  Remove the autostart entry when done:" \
-    "  ~/.config/hypr/autostart.lua  →  comment out post-install.sh" \
-    "" \
-    "  Re-run anytime:  bash \"$COZY_PATH/post-install.sh\"" \
-    "  Force redo:      rm \"$STATE_DIR/<step>.done\""
-
+# =============================================
+FINAL_NOTES=(
+    "Re-run: bash \"$COZY_PATH/post-install.sh\""
+    "Force redo: rm \"$STATE_DIR/<step>.done\""
+)
 if [[ "$NEEDS_REBOOT" == true ]]; then
-    echo ""
-    gum style --foreground "$C_ACCENT" --padding "0 0 0 $PADDING_LEFT" \
-        "  ↻  A reboot is recommended to apply the changes from this session."
+    FINAL_NOTES+=("Reboot recommended to apply this session's changes.")
 fi
-
-echo ""
+progress_summary "${FINAL_NOTES[@]}"

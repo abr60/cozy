@@ -7,6 +7,7 @@ Read this before working under `install/` or on system/user setup commands.
 - Use `#!/usr/bin/env bash`, `set -euo pipefail`, then source `install/lib/helpers.sh` relative to `${BASH_SOURCE[0]}`.
 - Start with a banner comment: `# install/<path> — <purpose>`.
 - Use `section`, `msg`, `ok`, `warn`, `err`, `die`, `run_step`, `ensure_installed`, and `enable_*_service` from the helpers.
+- Setup, update, and post-install report through `install/lib/progress.sh`; stream long or interactive steps and capture chatty ones.
 - Use `$COZY_PATH` / `$COZY_DIR` instead of hardcoded home paths. `~/.local/share/Cozy` is a compatibility symlink.
 - Two-space indentation; `[[ ]]` for strings/files and `(( ))` for numbers.
 

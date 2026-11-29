@@ -17,21 +17,37 @@ REPORT_DIR="$HOME/.local/state/Cozy"
 REPORT_FILE="$REPORT_DIR/update-report.txt"
 
 source "$INSTALL_DIR/lib/helpers.sh"
+source "$INSTALL_DIR/lib/progress.sh"
+source "$INSTALL_DIR/lib/steps.sh"
 
 mkdir -p "$REPORT_DIR"
-START_TIME=$SECONDS
-FAILURES=0
-WARNINGS=0
+
+STAMP="$(date +%Y%m%d-%H%M%S)"
+PROGRESS_LOG="$HOME/.local/state/Cozy/logs/update-$STAMP.log"
+UPDATE_STEPS=("${SETUP_STEPS[@]}")
+SKIPPED_NOTES=()
+if command -v hyprpm &>/dev/null; then
+    UPDATE_STEPS+=("$UPDATE_PLUGIN_STEP")
+else
+    SKIPPED_NOTES+=("Skipped: Hyprland plugins (hyprpm not available)")
+fi
+UPDATE_STEPS+=("${UPDATE_TAIL_STEPS[@]}")
+
+# Path check, relink, and wallpaper pull are inline steps, not install scripts.
+UPDATE_INLINE_STEPS=3
+UPDATE_INLINE_WEIGHT=36
+progress_init $(( ${#UPDATE_STEPS[@]} + UPDATE_INLINE_STEPS )) "$PROGRESS_LOG" "" \
+  "$(( $(progress_steps_total "${UPDATE_STEPS[@]}") + UPDATE_INLINE_WEIGHT ))"
 
 report() { printf '%s\n' "$*" >> "$REPORT_FILE"; }
-_plain_warn=warn
 warn() {
-    WARNINGS=$((WARNINGS + 1))
-    _plain_warn "$@"
+    report "WARN: $*"
+    progress_warn "$@"
 }
 fail() {
-    FAILURES=$((FAILURES + 1))
     report "FAIL: $1"
+    progress_fail "$1"
+    progress_summary "Update stopped before completion."
     die "$1"
 }
 
@@ -122,11 +138,15 @@ fi
 
 if [[ "$LOCAL" == "$REMOTE" ]]; then
     if [[ -n "$DIRTY" ]] || (( LOCAL_COMMITS > 0 )); then
-        ok "Already up to date ($LOCAL_SHORT); local work was snapshotted."
         report " Status : Already up to date — local work snapshotted."
+        progress_summary \
+            "Already up to date ($LOCAL_SHORT); local work was snapshotted." \
+            "Report: $REPORT_FILE"
     else
-        ok "Already up to date ($LOCAL_SHORT). Nothing to do."
         report " Status : Already up to date — no changes applied."
+        progress_summary \
+            "Already up to date ($LOCAL_SHORT). Nothing to do." \
+            "Report: $REPORT_FILE"
     fi
     exit 0
 fi
@@ -173,111 +193,34 @@ fi
 # ==========================================
 # 6. RE-APPLY SETUP STEPS
 # ==========================================
-run_step() {
-    local script="$1"
-    local label="$2"
-    local full_path="$INSTALL_DIR/$script"
-
-    echo ""
-    msg "$label"
-
-    if [[ ! -f "$full_path" ]]; then
-        warn "$script not found — skipping"
-        report " SKIPPED: $label"
-        return
-    fi
-
-    chmod +x "$full_path"
-    if bash "$full_path"; then
-        ok "$label done"
-        report " OK: $label"
-    else
-        FAILURES=$((FAILURES + 1))
-        err "$label had errors"
-        report " FAIL: $label had errors"
-    fi
-}
-
 export INSTALL_MODE="complete"
-
-section "Re-applying Scripts"
-run_step "packaging/packages"              "Syncing packages"
-run_step "config/zsh.sh"                   "Setting up Zsh"
-run_step "config/dotfiles.sh"              "Symlinking config files"
-
-# setup.sh clears plugin configs before re-linking applications.
-if [[ -f "$INSTALL_DIR/extras/plugins.sh" ]]; then
-    msg "Cleaning plugin configs"
-    if bash "$INSTALL_DIR/extras/plugins.sh" --clean; then
-        ok "Plugin configs cleaned"
-    else
-        warn "Plugin config cleanup had errors"
-    fi
-else
-    warn "extras/plugins.sh not found — skipping plugin cleanup"
-fi
-
-run_step "config/applications.sh"          "Syncing applications"
-run_step "system/fd-limit.sh"              "File descriptor limits"
-run_step "system/file-watchers.sh"         "File watchers"
-run_step "system/sudo-tries.sh"            "Sudo tries"
-run_step "system/input-group.sh"           "Input group"
-run_step "system/ssh-flakiness.sh"         "SSH flakiness fix"
-run_step "system/network.sh"               "Network config"
-run_step "system/user-dirs.sh"             "User directories"
-run_step "system/firewall.sh"              "Firewall"
-run_step "system/mimetypes.sh"             "Default apps"
-run_step "hardware/bluetooth.sh"           "Bluetooth"
-run_step "hardware/wifi-powersave.sh"      "WiFi powersave"
-run_step "system/battery-timer.sh"         "Battery / screen-time timer"
-run_step "hardware/fast-shutdown.sh"       "Fast shutdown"
-run_step "hardware/unmount-fuse.sh"        "FUSE unmount hook"
-run_step "hardware/swayosd.sh"             "SwayOSD"
-run_step "hardware/recover-monitor.sh"     "Monitor recovery"
-run_step "services/all.sh"                 "Syncing services"
-run_step "extras/vpn.sh"                   "WireGuard VPN setup"
-run_step "hardware/battery-low-hook.sh"    "Low-battery hook"
-run_step "hardware/battery-saver.sh"       "Battery saver"
-run_step "hardware/keyboard-idle.sh"       "Keyboard idle"
-run_step "login/ly.sh"                     "Ly display manager"
-run_step "login/limine.sh"                 "Limine bootloader"
-run_step "login/plymouth.sh"               "Plymouth boot splash"
-run_step "system/acpi-loglevel.sh"         "ACPI console log level"
-run_step "login/agents.sh"                 "Agent skills and instructions"
-
-# Extras that edit files tracked by the repo must be re-applied after reset.
-if command -v hyprpm &>/dev/null; then
-    run_step "extras/plugins.sh"           "Syncing Hyprland plugins"
-else
-    warn "hyprpm not available — skipping plugin sync"
-fi
-run_step "extras/waydroid.sh"              "Syncing Waydroid integration"
+progress_run_steps "${UPDATE_STEPS[@]}"
 
 # ==========================================
 # 7. PORTABILITY CHECK AND RELINK
 # ==========================================
-section "Checking Path Portability"
+progress_begin "Paths" "Checking path portability" 3
 if bash "$DOTS_DIR/bin/libexec/cozy/maintenance/check-paths" >> "$REPORT_FILE" 2>&1; then
-    ok "Path check passed"
+    progress_end ok
     report " PATHS: Clean"
 else
-    warn "Path check found issues — see $REPORT_FILE"
+    progress_end warn "see $REPORT_FILE"
     report " PATHS: Issues found"
 fi
 
-section "Relinking Cozy Paths"
+progress_begin "Paths" "Relinking Cozy paths" 3
 if "$DOTS_DIR/bin/cozy" relink >> "$REPORT_FILE" 2>&1; then
-    ok "cozy relink completed"
+    progress_end ok
     report " RELINK: Completed"
 else
-    warn "cozy relink failed — see $REPORT_FILE"
+    progress_end warn "see $REPORT_FILE"
     report " RELINK: Failed"
 fi
 
 # ==========================================
 # 8. WALLPAPERS SYNC
 # ==========================================
-section "Wallpapers"
+progress_begin "Wallpapers" "Pulling wallpaper repository" 30
 if [[ -d "$WALLPAPERS_DIR/.git" ]]; then
     WALLS_REF=""
     for ref in origin/HEAD origin/main origin/master; do
@@ -286,36 +229,27 @@ if [[ -d "$WALLPAPERS_DIR/.git" ]]; then
             break
         fi
     done
-    if [[ -n "$WALLS_REF" ]]; then
-        msg "Pulling latest wallpapers..."
-        if git -C "$WALLPAPERS_DIR" fetch origin \
-            && git -C "$WALLPAPERS_DIR" reset --hard "$WALLS_REF"; then
-            ok "Wallpapers updated from $WALLS_REF"
-            report " WALLPAPERS: Updated from $WALLS_REF"
-        else
-            warn "Wallpapers update failed — keeping existing"
-            report " WALLPAPERS: Update failed"
-        fi
-    else
-        warn "Could not resolve Walls remote branch — skipping wallpaper sync"
+    if [[ -z "$WALLS_REF" ]]; then
+        progress_end warn "remote ref unavailable"
         report " WALLPAPERS: Remote ref unavailable"
+    elif git -C "$WALLPAPERS_DIR" fetch origin \
+        && git -C "$WALLPAPERS_DIR" reset --hard "$WALLS_REF"; then
+        progress_end ok
+        report " WALLPAPERS: Updated from $WALLS_REF"
+    else
+        progress_end warn "fetch or reset failed"
+        report " WALLPAPERS: Update failed"
     fi
 else
-    msg "Wallpapers not cloned on this machine — skipping"
+    progress_end skip "not cloned on this machine"
     report " WALLPAPERS: Not cloned — skipped"
 fi
-run_step "extras/wallpapers.sh"            "Linking wallpapers"
 
 # ==========================================
-# 9. RELOAD
+# 9. DONE
 # ==========================================
-run_step "services/reload.sh"              "Reloading UI"
-
-# ==========================================
-# 10. DONE
-# ==========================================
-DURATION=$(( SECONDS - START_TIME ))
-
+FAILURES=$PROGRESS_FAIL
+WARNINGS=$PROGRESS_WARN
 if (( FAILURES > 0 )); then
     RESULT="FAILED ($FAILURES failure(s), $WARNINGS warning(s))"
 elif (( WARNINGS > 0 )); then
@@ -329,7 +263,7 @@ fi
     echo "=============================================="
     echo " SUMMARY"
     echo "=============================================="
-    echo " Total duration : ${DURATION}s"
+    echo " Total duration : $(progress_elapsed)"
     echo " Rolled forward : $LOCAL_SHORT → $REMOTE_SHORT"
     echo " Failures       : $FAILURES"
     echo " Warnings       : $WARNINGS"
@@ -337,29 +271,10 @@ fi
     echo "=============================================="
 } >> "$REPORT_FILE"
 
-echo ""
-if (( FAILURES > 0 )); then
-    gum style \
-        --foreground "$C_ERROR" --border-foreground "$C_ERROR" --border rounded \
-        --align center --width 50 --padding "1 2" \
-        "✗ UPDATE FAILED" \
-        "$FAILURES failure(s), $WARNINGS warning(s) — $LOCAL_SHORT → $REMOTE_SHORT"
-elif (( WARNINGS > 0 )); then
-    gum style \
-        --foreground "$C_ACCENT" --border-foreground "$C_ACCENT" --border rounded \
-        --align center --width 50 --padding "1 2" \
-        "UPDATE COMPLETE WITH WARNINGS" \
-        "$LOCAL_SHORT → $REMOTE_SHORT — ${DURATION}s"
-else
-    gum style \
-        --foreground 82 --border-foreground 82 --border rounded \
-        --align center --width 50 --padding "1 2" \
-        "✓ UPDATE COMPLETE" \
-        "$LOCAL_SHORT → $REMOTE_SHORT — ${DURATION}s"
-fi
-
-echo ""
-msg "Report saved to: $REPORT_FILE"
+progress_summary \
+    "Rolled forward: $LOCAL_SHORT → $REMOTE_SHORT" \
+    "Report: $REPORT_FILE" \
+    "${SKIPPED_NOTES[@]}"
 
 (( FAILURES == 0 )) || exit 1
 exit 0
