@@ -297,8 +297,12 @@ START_TIME=$SECONDS
 
 [[ "$DO_WAYDROID" == true ]] && {
     step_header "Waydroid"
-    run_step "extras/waydroid.sh" "Waydroid" false "$LOG_FILE"
-    mark_done "waydroid"
+    if bash "$INSTALL_DIR/extras/waydroid.sh" >> "$LOG_FILE" 2>&1; then
+        ok "Waydroid setup done"
+        mark_done "waydroid"
+    else
+        warn "Waydroid setup had errors — see $LOG_FILE"
+    fi
     NEEDS_REBOOT=true
 }
 

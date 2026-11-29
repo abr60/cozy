@@ -125,6 +125,7 @@ fzf
 lazygit
 curl
 unzip
+aria2
 nodejs
 npm
 
@@ -213,6 +214,7 @@ fzf
 lazygit
 curl
 unzip
+aria2
 nodejs
 npm
 

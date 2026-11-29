@@ -71,4 +71,9 @@ else
     ok "hide_waydroid init call added to zshrc/init"
 fi
 
+# ─── Images (resumable, hash-verified) ───────────────────────────────────────
+INSTALL_DIR="${INSTALL_DIR:-$COZY_DIR/install}"
+source "$INSTALL_DIR/lib/waydroid-images.sh"
+waydroid_images_setup --system-type "${WAYDROID_SYSTEM_TYPE:-GAPPS}"
+
 ok "Waydroid setup complete"

@@ -1,0 +1,13 @@
+#!/bin/bash
+
+# cozy:summary=Set up Waydroid with a resumable, hash-verified image download and initialize the container
+# cozy:name=install waydroid
+# cozy:group=packages
+# cozy:requires-sudo=true
+# cozy:args=[--system-type GAPPS|VANILLA|FOSS] [--force] [--dry-run] [--clean]
+# cozy:examples=cozy packages install waydroid | cozy packages install waydroid --system-type VANILLA | cozy packages install waydroid --dry-run
+
+COZY_PATH="${COZY_PATH:-$HOME/.local/share/Cozy}"
+source "$COZY_PATH/install/lib/waydroid-images.sh"
+
+waydroid_images_setup "$@"
