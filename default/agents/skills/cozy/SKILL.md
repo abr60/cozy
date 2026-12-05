@@ -88,7 +88,7 @@ Don't wrap commands that already manage privilege themselves.
 | **Rofi** | Retained utilities (power menu, emoji, clipboard) | `~/.config/rofi/`, `bin/rofi-*` |
 | **Walker** | App launcher + Cozy menu | `~/.config/walker/`, `config/elephant/`, `bin/menu` |
 | **Ly** | Display manager | `/etc/ly/config.ini`, `ly@ttyX.service` |
-| **Limine** | Bootloader (LUKS/snapshots) | `/boot/limine.conf`, `/etc/default/limine` |
+| **Limine** | Bootloader (LUKS/snapshots) | `/boot/limine.conf`, `/etc/default/limine`, `/etc/kernel/cmdline` |
 | **Plymouth** | Boot splash | `/usr/share/plymouth/themes/cozy/` |
 | **Alacritty/Foot/Ghostty/Kitty** | Terminals | `~/.config/<terminal>/` |
 

@@ -4,6 +4,8 @@
 # cozy:requires-sudo=true
 # cozy:args=[--force] [--no-rebuild]
 
+set -f # never glob kernel command line tokens
+
 FORCE=false
 NO_REBUILD=false
 for arg in "$@"; do
@@ -27,19 +29,82 @@ if ! $NO_REBUILD && ! command -v limine-mkinitcpio &>/dev/null; then
 fi
 
 MKINITCPIO_CONF="/etc/mkinitcpio.conf.d/cozy_resume.conf"
+CMDLINE_FILE="/etc/kernel/cmdline"
 SWAP_FILE="/swap/swapfile"
-RESUME_DROP_IN="/etc/limine-entry-tool.d/resume.conf"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+CMDLINE_BACKED_UP=false
+CMDLINE_CHANGED=false
+
+# /etc/kernel/cmdline is the single source of truth. Never write KERNEL_CMDLINE
+# drop-ins: limine-entry-tool ignores /etc/kernel/cmdline when one exists, which
+# can produce a rootless boot entry.
+backup_cmdline_once() {
+  $CMDLINE_BACKED_UP && return 0
+  if sudo test -f "$CMDLINE_FILE"; then
+    sudo cp -a "$CMDLINE_FILE" "$CMDLINE_FILE.bak.cozy.$STAMP"
+  fi
+  CMDLINE_BACKED_UP=true
+}
+
+read_cmdline() {
+  sudo cat "$CMDLINE_FILE" 2>/dev/null |
+    tr '\n' ' ' | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'
+}
+
+write_cmdline() {
+  backup_cmdline_once
+  printf '%s\n' "$1" | sudo tee "$CMDLINE_FILE" >/dev/null
+  sudo chmod 644 "$CMDLINE_FILE"
+}
+
+# Replace or append key=value in the live kernel command line.
+set_cmdline_param() {
+  local key="$1" value="$2" token out=() seen=0
+  for token in $(read_cmdline); do
+    if [[ "$token" == "$key="* ]]; then
+      if (( ! seen )); then
+        out+=("$key=$value")
+        seen=1
+      fi
+    else
+      out+=("$token")
+    fi
+  done
+  (( seen )) || out+=("$key=$value")
+  local desired="${out[*]}"
+  [[ "$desired" == "$(read_cmdline)" ]] && return 0
+  echo "Setting $key=$value in $CMDLINE_FILE"
+  write_cmdline "$desired"
+  CMDLINE_CHANGED=true
+}
+
+resume_device() {
+  findmnt -no SOURCE -T "$SWAP_FILE" | sed 's/\[.*\]//'
+}
+
+resume_offset() {
+  sudo btrfs inspect-internal map-swapfile -r "$SWAP_FILE" 2>/dev/null
+}
 
 # Check if hibernation is already configured
 if [[ -f $MKINITCPIO_CONF ]] && grep -q "^HOOKS+=(resume)$" "$MKINITCPIO_CONF"; then
-  # Fix empty resume_offset if btrfs map-swapfile failed during initial setup
-  if [[ -f $RESUME_DROP_IN ]] && grep -q 'resume_offset="$' "$RESUME_DROP_IN" && [[ -f $SWAP_FILE ]]; then
-    RESUME_OFFSET=$(sudo btrfs inspect-internal map-swapfile -r "$SWAP_FILE" 2>/dev/null)
-    if [[ -n $RESUME_OFFSET ]]; then
-      echo "Fixing empty resume_offset ($RESUME_OFFSET)"
-      sudo sed -i "s/resume_offset=\"$/resume_offset=$RESUME_OFFSET\"/" "$RESUME_DROP_IN"
-      $NO_REBUILD || sudo limine-mkinitcpio
+  # Repair missing/empty resume parameters (btrfs map-swapfile can fail early).
+  if [[ -f $SWAP_FILE ]] &&
+    ! sudo grep -Eq '(^|[[:space:]])resume=[^[:space:]]+' "$CMDLINE_FILE" 2>/dev/null; then
+    RESUME_DEVICE="$(resume_device)"
+    if [[ -n $RESUME_DEVICE ]]; then
+      set_cmdline_param resume "$RESUME_DEVICE"
     fi
+  fi
+  if [[ -f $SWAP_FILE ]] &&
+    ! sudo grep -Eq '(^|[[:space:]])resume_offset=[0-9]+' "$CMDLINE_FILE" 2>/dev/null; then
+    RESUME_OFFSET="$(resume_offset)"
+    if [[ -n $RESUME_OFFSET ]]; then
+      set_cmdline_param resume_offset "$RESUME_OFFSET"
+    fi
+  fi
+  if $CMDLINE_CHANGED && ! $NO_REBUILD; then
+    sudo limine-mkinitcpio
   fi
   echo "Hibernation is already set up"
   exit 0
@@ -89,30 +154,31 @@ echo "HOOKS+=(resume)" | sudo tee "$MKINITCPIO_CONF" >/dev/null
 # Ensure keyboard backlight doesn't prevent sleep
 sudo cp -p "$COZY_PATH/default/systemd/system-sleep/keyboard-backlight" /usr/lib/systemd/system-sleep/
 
-# Add resume= kernel parameters so the initramfs resume hook knows where to find the
-# hibernation image. limine-entry-tool loads /etc/limine-entry-tool.d/*.conf natively.
-if [[ ! -f $RESUME_DROP_IN ]]; then
-  echo "Adding resume kernel parameters"
-  sudo swapon -p 0 "$SWAP_FILE" 2>/dev/null
-  RESUME_DEVICE=$(findmnt -no SOURCE -T "$SWAP_FILE" | sed 's/\[.*\]//')
-  RESUME_OFFSET=$(sudo btrfs inspect-internal map-swapfile -r "$SWAP_FILE")
-  if [[ -n $RESUME_OFFSET ]]; then
-    sudo mkdir -p /etc/limine-entry-tool.d
-    echo "KERNEL_CMDLINE[default]+=\" resume=$RESUME_DEVICE resume_offset=$RESUME_OFFSET\"" | sudo tee "$RESUME_DROP_IN" >/dev/null
-  else
-    echo "Warning: Could not determine resume offset for $SWAP_FILE" >&2
-  fi
+# Add resume= kernel parameters so the initramfs resume hook knows where to find
+# the hibernation image. /etc/kernel/cmdline is authoritative; limine-entry-tool
+# embeds it in the generated UKIs/entries.
+RESUME_DEVICE="$(resume_device)"
+RESUME_OFFSET="$(resume_offset)"
+if [[ -n $RESUME_DEVICE && -n $RESUME_OFFSET ]]; then
+  set_cmdline_param resume "$RESUME_DEVICE"
+  set_cmdline_param resume_offset "$RESUME_OFFSET"
+else
+  echo "Warning: Could not determine resume device/offset for $SWAP_FILE" >&2
 fi
 
 # Use ACPI alarm for RTC wakeup on s2idle systems (needed for suspend-then-hibernate)
 if grep -q "\[s2idle\]" /sys/power/mem_sleep 2>/dev/null; then
-  LIMINE_DROP_IN="/etc/limine-entry-tool.d/rtc-alarm.conf"
-  if [[ ! -f $LIMINE_DROP_IN ]]; then
-    echo "Enabling ACPI RTC alarm for s2idle suspend"
-    sudo mkdir -p /etc/limine-entry-tool.d
-    echo 'KERNEL_CMDLINE[default]+=" rtc_cmos.use_acpi_alarm=1"' | sudo tee "$LIMINE_DROP_IN" >/dev/null
-  fi
+  echo "Enabling ACPI RTC alarm for s2idle suspend"
+  set_cmdline_param rtc_cmos.use_acpi_alarm 1
 fi
+
+# Retire legacy KERNEL_CMDLINE drop-ins now that the values live in cmdline.
+for dropin in /etc/limine-entry-tool.d/resume.conf /etc/limine-entry-tool.d/rtc-alarm.conf; do
+  [[ -f $dropin ]] || continue
+  sudo cp -a "$dropin" "$dropin.bak.cozy.$STAMP"
+  sudo rm -f "$dropin"
+  echo "Retired legacy $dropin"
+done
 
 if ! $NO_REBUILD; then
   # limine-mkinitcpio rebuilds initramfs/UKI for all kernels and updates the

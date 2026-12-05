@@ -3,7 +3,11 @@
 # cozy:summary=Remove hibernation setup including swap and boot resume settings
 # cozy:requires-sudo=true
 
+set -f # never glob kernel command line tokens
+
 MKINITCPIO_CONF="/etc/mkinitcpio.conf.d/cozy_resume.conf"
+CMDLINE_FILE="/etc/kernel/cmdline"
+STAMP="$(date +%Y%m%d-%H%M%S)"
 
 # Check if hibernation is configured
 if [[ ! -f $MKINITCPIO_CONF ]] || ! grep -q "^HOOKS+=(resume)$" "$MKINITCPIO_CONF"; then
@@ -17,6 +21,34 @@ fi
 
 SWAP_SUBVOLUME="/swap"
 SWAP_FILE="$SWAP_SUBVOLUME/swapfile"
+
+read_cmdline() {
+  sudo cat "$CMDLINE_FILE" 2>/dev/null |
+    tr '\n' ' ' | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'
+}
+
+# Remove resume-related parameters from /etc/kernel/cmdline. Never touch
+# KERNEL_CMDLINE drop-ins — /etc/kernel/cmdline is authoritative.
+remove_cmdline_params() {
+  local keys="$1" token key out=() changed=0
+  sudo test -f "$CMDLINE_FILE" || return 0
+  for token in $(read_cmdline); do
+    local drop=0
+    for key in $keys; do
+      [[ "$token" == "$key="* ]] && drop=1
+    done
+    if (( drop )); then
+      changed=1
+    else
+      out+=("$token")
+    fi
+  done
+  (( changed )) || return 0
+  sudo cp -a "$CMDLINE_FILE" "$CMDLINE_FILE.bak.cozy.$STAMP"
+  printf '%s\n' "${out[*]}" | sudo tee "$CMDLINE_FILE" >/dev/null
+  sudo chmod 644 "$CMDLINE_FILE"
+  echo "Removed hibernation parameters from $CMDLINE_FILE"
+}
 
 # Disable swap if active
 if swapon --show | grep -q "$SWAP_FILE"; then
@@ -49,11 +81,15 @@ echo "Removing suspend-then-hibernate configuration"
 sudo rm -f /etc/systemd/logind.conf.d/lid.conf
 sudo rm -f /etc/systemd/sleep.conf.d/hibernate.conf
 
-# Remove Limine resume/RTC drop-ins
+# Remove the resume/RTC parameters from the authoritative command line.
+remove_cmdline_params "resume resume_offset rtc_cmos.use_acpi_alarm"
+
+# Remove legacy Limine drop-ins if an older Cozy version created them.
 for dropin in /etc/limine-entry-tool.d/resume.conf /etc/limine-entry-tool.d/rtc-alarm.conf; do
   if [[ -f $dropin ]]; then
+    sudo cp -a "$dropin" "$dropin.bak.cozy.$STAMP"
     sudo rm -f "$dropin"
-    echo "Removed $dropin"
+    echo "Removed legacy $dropin"
   fi
 done
 

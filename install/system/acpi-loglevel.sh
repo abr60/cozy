@@ -1,55 +1,52 @@
 #!/usr/bin/env bash
 # =============================================================================
 # system/acpi-loglevel.sh — Keep harmless ACPI firmware errors off the TTY
-# Cozy/Omarchy Limine mechanism: /etc/default/limine is authoritative.
+# /etc/kernel/cmdline is authoritative; never write KERNEL_CMDLINE drop-ins.
 # =============================================================================
 
 set -euo pipefail
+set -f # never glob kernel command line tokens
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/helpers.sh"
 
 section "ACPI Console Log Level"
 
-DEFAULT_LIMINE="/etc/default/limine"
-LEGACY_DROPIN="/etc/limine-entry-tool.d/cozy-defaults.conf"
 CMDLINE_FILE="/etc/kernel/cmdline"
+STAMP="$(date +%Y%m%d-%H%M%S)"
 
-set_loglevel_file() {
-  local file="$1"
-  [[ -f "$file" ]] || return 0
-  if sudo grep -q 'loglevel=' "$file"; then
-    sudo sed -i -E 's/loglevel=[0-9]+/loglevel=3/g' "$file"
-  elif sudo grep -q 'KERNEL_CMDLINE' "$file"; then
-    sudo sed -i -E 's/(KERNEL_CMDLINE\[default\]\+="[^"]*)"/\1 loglevel=3"/' "$file" || true
-  elif [[ "$file" == "$CMDLINE_FILE" ]]; then
-    # /etc/kernel/cmdline is a single line of parameters: extend that line,
-    # never add a second one (would make an invalid kernel command line).
-    local lines
-    lines=$(sudo awk 'END {print NR}' "$file")
-    if (( lines > 1 )); then
-      warn "$file has multiple lines — refusing to append loglevel=3"
-      return 0
-    fi
-    if sudo grep -q '[^[:space:]]' "$file"; then
-      sudo sed -i -E 's/[[:space:]]+$//; s/$/ loglevel=3/' "$file"
-    else
-      printf 'loglevel=3\n' | sudo tee "$file" >/dev/null
-    fi
-  else
-    printf ' %s\n' "loglevel=3" | sudo tee -a "$file" >/dev/null
-  fi
-  ok "Normalized loglevel=3 in $file"
-}
-
-# Primary: /etc/default/limine
-if [[ -f "$DEFAULT_LIMINE" ]]; then
-  set_loglevel_file "$DEFAULT_LIMINE"
-else
-  warn "$DEFAULT_LIMINE not found; run refresh-limine to create it"
+if ! sudo test -s "$CMDLINE_FILE"; then
+  warn "$CMDLINE_FILE not found; run refresh-limine first"
+  exit 0
 fi
 
-# Legacy compatibility
-set_loglevel_file "$LEGACY_DROPIN"
-set_loglevel_file "$CMDLINE_FILE"
+read_cmdline() {
+  sudo cat "$CMDLINE_FILE" |
+    tr '\n' ' ' | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'
+}
+
+CURRENT="$(read_cmdline)"
+DESIRED=""
+SEEN=0
+for token in $CURRENT; do
+  if [[ "$token" == loglevel=* ]]; then
+    if (( ! SEEN )); then
+      DESIRED+=" loglevel=3"
+      SEEN=1
+    fi
+  else
+    DESIRED+=" $token"
+  fi
+done
+(( SEEN )) || DESIRED+=" loglevel=3"
+DESIRED="${DESIRED# }"
+
+if [[ "$DESIRED" != "$CURRENT" ]]; then
+  sudo cp -a "$CMDLINE_FILE" "$CMDLINE_FILE.bak.cozy.$STAMP"
+  printf '%s\n' "$DESIRED" | sudo tee "$CMDLINE_FILE" >/dev/null
+  sudo chmod 644 "$CMDLINE_FILE"
+  ok "Normalized loglevel=3 in $CMDLINE_FILE"
+else
+  ok "$CMDLINE_FILE already has loglevel=3"
+fi
 
 if command -v limine-mkinitcpio &>/dev/null; then
   msg "Rebuilding UKIs via limine-mkinitcpio..."
