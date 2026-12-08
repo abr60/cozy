@@ -2,12 +2,50 @@
 
 # summary=Lock the computer and turn off the display
 
+kbd_state_file() {
+  printf '%s/cozy-keyboard-backlight.state' "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+}
+
+kbd_device() {
+  local candidate
+  local leds_dir="${COZY_LEDS_DIR:-/sys/class/leds}"
+  for candidate in "$leds_dir"/*kbd_backlight*; do
+    [[ -e $candidate ]] || continue
+    basename "$candidate"
+    return 0
+  done
+  return 1
+}
+
+kbd_save_and_off() {
+  local device level="" saved="" state
+  device=$(kbd_device) || return 0
+  local leds_dir="${COZY_LEDS_DIR:-/sys/class/leds}"
+  level=$(cat "$leds_dir/$device/brightness" 2>/dev/null || true)
+  state=$(cat "$(kbd_state_file)" 2>/dev/null || true)
+  saved=$(printf '%s\n' "$state" | awk -F= '$1=="saved" {print $2; exit}')
+
+  [[ $level =~ ^[0-9]+$ ]] || level=0
+  if ((level == 0)); then
+    # Already off (manual or auto-off before lock): do not overwrite state.
+    brightnessctl -d "$device" set 0 >/dev/null 2>&1 || true
+    return 0
+  fi
+
+  saved="$level"
+  printf 'saved=%s\nreason=lock\n' "$saved" > "$(kbd_state_file)"
+  brightnessctl -d "$device" set 0 >/dev/null 2>&1 || true
+}
+
 if ! pidof hyprlock >/dev/null; then
   hyprlock &
+  lock_pid=$!
   # Wait until hyprlock is actually holding the session before continuing
   sleep 1
   (
-    wait $!
+    while kill -0 "$lock_pid" 2>/dev/null; do
+      sleep 1
+    done
     system-wake
   ) &
 fi
@@ -20,11 +58,12 @@ if pgrep -x "1password" >/dev/null; then
   1password --lock &
 fi
 
+kbd_save_and_off
+
 if [[ ${LOCK_ONLY:-false} != "true" ]]; then
   (
     sleep 3
     pidof hyprlock >/dev/null || exit 0
-    brightness-keyboard off
     brightness-display off
   ) &
 fi

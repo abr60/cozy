@@ -5,21 +5,21 @@
 # Cozy's battery-monitor.timer calls `hook battery-low <capacity>` when the
 # battery first reaches 10%. This hook keeps nagging while unplugged:
 #   • plays low-battery.wav whenever the level drops further
-#   • dims the screen to 5% and re-notifies on every drop below critical
-#   • stops nagging and restores brightness as soon as you plug in
+#   • re-notifies on every drop below critical
+#   • stops nagging as soon as you plug in
 #
-# Depends on: upower, pw-play, pactl, notify-send, brightnessctl.
+# Depends on: upower, pw-play, pactl, notify-send.
 
 SOUND_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/assets/sounds"
 CRITICAL_LEVEL=5
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 PID_FILE="$RUNTIME_DIR/cozy-battery-nag.pid"
-BRIGHTNESS_FILE="$RUNTIME_DIR/cozy-battery-nag-brightness"
 
 BAT_DEV=$(upower -e 2>/dev/null | grep 'BAT' | head -n 1)
 [[ -z "$BAT_DEV" ]] && exit 0
 
 mkdir -p "$RUNTIME_DIR" 2>/dev/null || true
+exec 9>&- 2>/dev/null || true
 
 # play_alert <file> [vol%] — unmute, set volume, play, restore prior state.
 play_alert() {
@@ -50,14 +50,6 @@ quiet_vol() {
   (( hour >= 0 && hour < 6 )) && echo "50%" || echo "75%"
 }
 
-restore_brightness() {
-  command -v brightnessctl &>/dev/null || return 0
-  [[ -s "$BRIGHTNESS_FILE" ]] || return 0
-
-  brightnessctl set "$(cat "$BRIGHTNESS_FILE")" 2>/dev/null || true
-  rm -f "$BRIGHTNESS_FILE"
-}
-
 # Never stack nag loops — if one is already running, leave it be.
 if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null; then
   exit 0
@@ -65,13 +57,28 @@ fi
 
 # Initial alert, then a detached loop that keeps nagging until you plug in.
 (
-  echo $$ > "$PID_FILE"
+  echo "$BASHPID" > "$PID_FILE"
   trap 'rm -f "$PID_FILE"' EXIT
 
   play_alert "$SOUND_DIR/low-battery.wav" "$(quiet_vol)"
 
-  LAST_NAG="${1:-100}"
-  DIMMED=false
+  initial_capacity=$(upower -i "$BAT_DEV" 2>/dev/null \
+    | awk '$1 == "percentage:" {print $2; exit}' | tr -d '%')
+  [[ "$initial_capacity" =~ ^[0-9]+$ ]] || initial_capacity="${1:-100}"
+  LAST_NAG="$initial_capacity"
+
+  critical_notify() {
+    local capacity="$1"
+    if command -v notify-send &>/dev/null; then
+      notify-send -u critical "CRITICAL: ${capacity}%" "Plug in now!" \
+        -i battery-empty 2>/dev/null || true
+    fi
+  }
+
+  # If we start at/below 5%, notify immediately (do not wait 30s).
+  if [[ "$initial_capacity" =~ ^[0-9]+$ ]] && ((initial_capacity <= CRITICAL_LEVEL)); then
+    critical_notify "$initial_capacity"
+  fi
 
   while :; do
     sleep 30
@@ -80,10 +87,8 @@ fi
     status=$(echo   "$info" | awk '$1 == "state:"      {print $2; exit}')
     capacity=$(echo "$info" | awk '$1 == "percentage:" {print $2; exit}' | tr -d '%')
 
-    # Plugged back in — restore brightness and stop nagging.
+    # Plugged back in — stop nagging.
     if [[ "$status" != "discharging" ]]; then
-      [[ "$DIMMED" == true ]] && restore_brightness
-      rm -f "$BRIGHTNESS_FILE"
       exit 0
     fi
 
@@ -95,18 +100,7 @@ fi
       play_alert "$SOUND_DIR/low-battery.wav" "$(quiet_vol)"
 
       if (( capacity <= CRITICAL_LEVEL )); then
-        if [[ "$DIMMED" == false ]] && command -v brightnessctl &>/dev/null; then
-          brightnessctl -m 2>/dev/null \
-            | awk -F, '/backlight/ && !/kbd/ {print $4; exit}' \
-            > "$BRIGHTNESS_FILE" 2>/dev/null || true
-          if [[ -s "$BRIGHTNESS_FILE" ]]; then
-            brightnessctl set 5% 2>/dev/null && DIMMED=true
-          fi
-        fi
-        if command -v notify-send &>/dev/null; then
-          notify-send -u critical "CRITICAL: ${capacity}%" "Plug in now!" \
-            -i battery-empty 2>/dev/null || true
-        fi
+        critical_notify "$capacity"
       fi
     fi
   done

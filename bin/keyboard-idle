@@ -1,203 +1,333 @@
 #!/usr/bin/env python3
-"""Cozy Keyboard Idle — turn off keyboard backlight after 10 minutes of inactivity.
+"""Cozy Keyboard Idle — turn off keyboard backlight after 30 seconds of inactivity.
 
-Listens to /dev/input/event* devices. Only counts real keyboard key events
-(EV_KEY with keycodes in the keyboard range), so mouse movement or other
-input does NOT reset the timer.
+Listens to /dev/input/event* keyboards. Only EV_KEY keyboard-range keycodes
+count as activity, so pointer motion does not reset the timer.
 
-When the backlight is turned off, it stays off — no auto-restore on key press.
-Manual key press (brightness up/down/cycle) turns it back on, then 10 min of
-no key activity turns it off again.
+State file (one file): $XDG_RUNTIME_DIR/cozy-keyboard-backlight.state
+  saved=<n>    last known good non-zero level (never overwritten with 0)
+  reason=auto|lock|manual|restored
+
+Rules:
+- Auto-off after 30s without typing.
+- Restore on next key press only when reason==auto, not locked, and (AC or >30%).
+- Manual off / lock off stays off (except system-wake handles lock restore).
+- Never save level 0 over a good saved level.
 """
 
+import errno
 import fcntl
+import glob
 import os
+import select
 import signal
-import shutil
+import struct
+import subprocess
 import sys
 import time
 from pathlib import Path
 
-# ── Configuration ────────────────────────────────────────────────────────────
-IDLE_TIMEOUT = 600          # 10 minutes in seconds
-KEYBOARD_DEVICES = [
-    "/dev/input/event3",    # AT Translated Set 2 keyboard (example)
-    "/dev/input/event7",    # fallback
-]
-# Keycode ranges for EV_KEY keyboards: accept keycode < 0x110 (272) as keyboard.
-# Mouse/joystick buttons start above this, so mouse movement won't reset the timer.
-KEYBOARD_MAX_KEYCODE = 0x110  # 272
-SAVE_FILE = "/run/user/1000/cozy-keyboard-idle-state"
+IDLE_TIMEOUT = 30
+KEYBOARD_MAX_KEYCODE = 0x110  # < 272 = keyboard keys
+INPUT_EVENT = struct.Struct("@llHHi")  # 24 bytes on x86_64
+INPUT_EVENT_SIZE = INPUT_EVENT.size
+EVIOCGBIT_EV = 0x80084520  # EVIOCGBIT(0, 8)
+EVIOCGBIT_KEY = 0x80084521  # EVIOCGBIT(EV_KEY, 8)
+EV_KEY = 0x01
 
-# ── Runtime ──────────────────────────────────────────────────────────────────
-last_activity = time.monotonic()
+RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+STATE_FILE = RUNTIME_DIR / "cozy-keyboard-backlight.state"
+POWER_SUPPLY = Path("/sys/class/power_supply")
+
 running = True
 
 
-def handle_signal(signum, frame):
+def handle_signal(_signum, _frame):
     global running
     running = False
 
 
-def get_keyboard_devices():
-    """Return list of input event devices that are keyboards."""
-    devices = []
-    for dev in KEYBOARD_DEVICES:
-        if os.path.exists(dev):
-            devices.append(dev)
-    # Also dynamically discover any /dev/input/eventN that looks like a keyboard
-    base = Path("/dev/input")
-    if base.is_dir():
-        for f in base.glob("event*"):
-            try:
-                with open(f, "rb") as fp:
-                    import fcntl as _fcntl
-                    try:
-                        name = _fcntl.ioctl(
-                            fp.fileno(),
-                            0x80006302,  # EVIOCGNAME(0x10)
-                            256
-                        ).decode("utf-8", errors="replace")
-                        if "keyboard" in name.lower() or "AT" in name:
-                            devices.append(str(f))
-                    except Exception:
-                        pass
-            except Exception:
-                pass
-    return devices
+def log(msg):
+    print(f"keyboard-idle: {msg}", file=sys.stderr, flush=True)
 
 
-def is_keyboard_key(keycode):
-    """Return True if the keycode looks like a keyboard key (not mouse/joystick)."""
-    return int(keycode) < KEYBOARD_MAX_KEYCODE
-
-
-def read_event(fd):
-    """Read one input event from fd. Returns (type, code, value) or None."""
-    try:
-        data = os.read(fd, 16)
-        if len(data) < 16:
-            return None
-        ev_type = int.from_bytes(data[8:10], "little")
-        ev_code = int.from_bytes(data[10:12], "little")
-        ev_value = int.from_bytes(data[12:16], "little")
-        return (ev_type, ev_code, ev_value)
-    except OSError:
-        return None
-
-
-def set_kbd_backlight(level):
-    """Set the keyboard backlight brightness level using brightnessctl."""
-    if shutil.which('brightnessctl'):
-        import subprocess
-        try:
-            subprocess.run(
-                ['brightnessctl', '-d', 'tpacpi::kbd_backlight', 'set', str(level)],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except Exception:
-            pass
-
-
-def get_kbd_backlight():
-    """Return current keyboard backlight level, or None."""
-    if shutil.which('brightnessctl'):
-        try:
-            result = subprocess.run(
-                ['brightnessctl', '-d', 'tpacpi::kbd_backlight', 'get'],
-                check=False,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-            )
-            if result.returncode == 0 and result.stdout:
-                return int(result.stdout.strip())
-        except Exception:
-            pass
+def find_backlight():
+    for path in sorted(glob.glob("/sys/class/leds/*kbd_backlight*")):
+        if os.path.isdir(path):
+            return path
     return None
 
 
-def save_state(level):
-    """Save the current backlight level so we can detect changes."""
-    state_dir = Path(SAVE_FILE).parent
-    state_dir.mkdir(parents=True, exist_ok=True)
-    with open(SAVE_FILE, "w") as _f:
-        _f.write(str(level))
+def read_sysfs_int(path):
+    try:
+        return int(Path(path).read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def get_level(backlight):
+    if not backlight:
+        return None
+    return read_sysfs_int(os.path.join(backlight, "brightness"))
+
+
+def set_level(backlight, level):
+    if not backlight:
+        return False
+    # Use brightnessctl for the actual write (handles permissions consistently),
+    # but only when changing state, not for polling.
+    dev = os.path.basename(backlight)
+    proc = subprocess.run(
+        ["brightnessctl", "-d", dev, "set", str(int(level))],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return proc.returncode == 0
+
+
+def read_state():
+    saved = None
+    reason = "manual"
+    try:
+        for line in STATE_FILE.read_text().splitlines():
+            if line.startswith("saved="):
+                value = line.split("=", 1)[1].strip()
+                if value.lstrip("-").isdigit():
+                    saved = int(value)
+            elif line.startswith("reason="):
+                reason = line.split("=", 1)[1].strip() or "manual"
+    except OSError:
+        pass
+    return saved, reason
+
+
+def write_state(saved, reason):
+    if not isinstance(saved, int) or saved < 1:
+        existing_saved, _ = read_state()
+        saved = existing_saved if isinstance(existing_saved, int) and existing_saved > 0 else 1
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(f"saved={saved}\nreason={reason}\n")
+    os.replace(tmp, STATE_FILE)
+
+
+def is_locked():
+    return subprocess.run(
+        ["pgrep", "-x", "hyprlock"],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0
+
+
+def on_ac_power():
+    for ps in sorted(POWER_SUPPLY.glob("*")):
+        try:
+            kind = (ps / "type").read_text().strip()
+        except OSError:
+            continue
+        if kind not in ("Mains", "USB"):
+            continue
+        try:
+            if (ps / "scope").read_text().strip() == "Device":
+                continue
+        except OSError:
+            pass
+        try:
+            if (ps / "online").read_text().strip() == "1":
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def battery_percent():
+    for bat in sorted(POWER_SUPPLY.glob("BAT*")):
+        cap = read_sysfs_int(bat / "capacity")
+        if cap is not None:
+            return cap
+    return None
+
+
+def allow_auto_restore(backlight):
+    # Only restore when the daemon itself auto-turned the light off.
+    # (caller checks reason==auto). Also avoid fighting lock/suspend.
+    if is_locked():
+        return False
+    if on_ac_power():
+        return True
+    pct = battery_percent()
+    return pct is None or pct > 30
+
+
+def has_keyboard_keys(fd):
+    """Return True if fd advertises EV_KEY and common keyboard keycodes."""
+    evbits = bytearray(32)
+    fcntl.ioctl(fd, EVIOCGBIT_EV, evbits, True)
+    if not (evbits[EV_KEY // 8] & (1 << (EV_KEY % 8))):
+        return False
+    keybits = bytearray(96)
+    fcntl.ioctl(fd, EVIOCGBIT_KEY, keybits, True)
+    # Check for a few common keyboard keys: KEY_ESC(1), KEY_A(30), KEY_ENTER(28), KEY_SPACE(57)
+    for code in (1, 28, 30, 57):
+        if keybits[code // 8] & (1 << (code % 8)):
+            return True
+    return False
+
+
+def discover_keyboard_devices():
+    devices = []
+    for path in sorted(glob.glob("/dev/input/event*")):
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        except OSError:
+            continue
+        try:
+            keep = has_keyboard_keys(fd)
+        except OSError as err:
+            log(f"cannot inspect {path}: {err}")
+            os.close(fd)
+            continue
+        if keep:
+            devices.append((path, fd))
+        else:
+            os.close(fd)
+    return devices
+
+
+def drain_events(fds):
+    """Drain pending events from readable fds. Returns True if a keyboard key was seen."""
+    saw_key = False
+    fd_map = {fd: path for path, fd in fds}
+    try:
+        ready, _, _ = select.select(list(fd_map.keys()), [], [], 0)
+    except (OSError, ValueError):
+        return False
+    for fd in ready:
+        while True:
+            try:
+                data = os.read(fd, INPUT_EVENT_SIZE)
+            except BlockingIOError:
+                break
+            except OSError as err:
+                if err.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    break
+                break
+            if len(data) < INPUT_EVENT_SIZE:
+                break
+            _sec, _usec, ev_type, ev_code, _ev_value = INPUT_EVENT.unpack(data)
+            if ev_type == EV_KEY and int(ev_code) < KEYBOARD_MAX_KEYCODE:
+                saw_key = True
+    return saw_key
 
 
 def main():
-    global last_activity, running
+    global running
 
     signal.signal(signal.SIGTERM, handle_signal)
     signal.signal(signal.SIGINT, handle_signal)
 
-    devices = get_keyboard_devices()
-    if not devices:
-        for i in range(0, 32):
-            dev = f"/dev/input/event{i}"
-            if os.path.exists(dev):
-                devices.append(dev)
+    backlight = find_backlight()
+    if not backlight:
+        log("no keyboard backlight device found; exiting")
+        sys.exit(0)
 
+    devices = discover_keyboard_devices()
     if not devices:
-        print("keyboard-idle: no input devices found", file=sys.stderr)
+        log("no keyboard input devices found; exiting")
         sys.exit(1)
 
-    # Open all device fds
-    fds = []
-    for dev in devices:
-        try:
-            fd = os.open(dev, os.O_RDONLY | os.O_NONBLOCK)
-            fds.append((dev, fd))
-        except OSError:
-            pass
-
-    if not fds:
-        print("keyboard-idle: could not open any input devices", file=sys.stderr)
-        sys.exit(1)
-
-    # Initialize: read current level. Never turn the light on automatically.
-    # If currently off, stay off. If manually turned on, we'll track it.
-    current_level = get_kbd_backlight()
-    # If no level detected, assume off — do NOT turn on
-    if current_level is None:
-        current_level = 0
-    save_state(current_level)
+    # Initial state: never turn light on automatically.
+    level = get_level(backlight)
+    level = 0 if level is None else max(0, int(level))
+    saved, reason = read_state()
+    if level > 0:
+        saved = level
+        if reason not in ("auto", "lock"):
+            reason = "manual"
+        write_state(saved, reason)
+    else:
+        if not isinstance(saved, int) or saved < 1:
+            saved = 1
+        if reason not in ("auto", "lock", "manual"):
+            reason = "manual"
+        # Keep existing reason (manual/lock/auto) when already off; just ensure saved is good.
+        write_state(saved, reason)
 
     last_activity = time.monotonic()
+    log(f"monitoring {len(devices)} device(s), idle timeout {IDLE_TIMEOUT}s, backlight={os.path.basename(backlight)}")
 
-    print(f"keyboard-idle: monitoring {len(devices)} device(s), idle timeout {IDLE_TIMEOUT}s",
-          file=sys.stderr)
-
-    # Main loop
     while running:
-        any_event = False
-        for dev, fd in fds:
-            try:
-                event = read_event(fd)
-                if event is not None:
-                    ev_type, ev_code, ev_value = event
-                    # Only process EV_KEY events that look like keyboard keys
-                    if ev_type == 1 and is_keyboard_key(ev_code):
-                        last_activity = time.monotonic()
-                        any_event = True
-            except OSError:
-                pass
+        # Block until an input event or the next deadline.
+        # Never use timeout=0: when idle already elapsed (light off, or on but
+        # locked) a zero timeout would busy-spin.
+        now = time.monotonic()
+        remaining = IDLE_TIMEOUT - (now - last_activity)
+        if level > 0 and remaining > 0:
+            timeout = min(remaining, 1.0)
+        else:
+            timeout = 1.0
+        try:
+            ready, _, _ = select.select([fd for _, fd in devices], [], [], timeout)
+        except (ValueError, OSError):
+            ready = []
 
-        # Check idle time
-        idle_time = time.monotonic() - last_activity
-        if idle_time >= IDLE_TIMEOUT and current_level > 0:
-            # Turn off the backlight after 10 min of no key activity
-            set_kbd_backlight(0)
-            current_level = 0
-            save_state(0)
-            print(f"keyboard-idle: idle {IDLE_TIMEOUT}s — backlight off",
-                  file=sys.stderr)
+        if ready:
+            saw_key = drain_events(devices)
+            now = time.monotonic()
+            if saw_key:
+                last_activity = now
+                saved, reason = read_state()
+                current = get_level(backlight)
+                current = 0 if current is None else max(0, int(current))
+                if current == 0 and reason == "auto" and allow_auto_restore(backlight):
+                    if isinstance(saved, int) and saved > 0 and set_level(backlight, saved):
+                        write_state(saved, "manual")
+                        level = read_sysfs_int(os.path.join(backlight, "brightness")) or saved
+                    else:
+                        level = current
+                else:
+                    level = current
 
-        # Sleep briefly
-        time.sleep(0.5)
+        # Re-read current brightness from sysfs (cheap) before deciding to auto-off.
+        now = time.monotonic()
+        current = get_level(backlight)
+        if current is not None:
+            current = max(0, int(current))
+            if current != level:
+                saved, reason = read_state()
+                if current > 0:
+                    # User/manual/external turn-on: remember this level.
+                    saved = current
+                    reason = "manual"
+                    write_state(saved, reason)
+                    last_activity = now
+                else:
+                    # Turned off externally/manual/lock: preserve saved level.
+                    if reason == "auto":
+                        # Already marked auto; keep it.
+                        pass
+                    elif reason == "lock":
+                        # Lock owns this state; never rewrite to manual.
+                        pass
+                    else:
+                        if not isinstance(saved, int) or saved < 1:
+                            saved = 1
+                        write_state(saved, "manual")
+                level = current
 
-    # Cleanup on exit: leave backlight as-is (don't auto-restore)
+        if (time.monotonic() - last_activity) >= IDLE_TIMEOUT and level > 0 and not is_locked():
+            saved, _reason = read_state()
+            if not isinstance(saved, int) or saved < 1:
+                saved = level
+            # Save the good level before auto-off; never save 0.
+            if saved > 0 and set_level(backlight, 0):
+                write_state(saved, "auto")
+                level = read_sysfs_int(os.path.join(backlight, "brightness")) or 0
+                log(f"idle {IDLE_TIMEOUT}s — backlight off")
+
+    # Leave backlight as-is on exit.
 
 
 if __name__ == "__main__":

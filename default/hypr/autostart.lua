@@ -11,7 +11,7 @@ a.exec_on_start("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
 
 a.launch_on_start("mako")
 a.launch_on_start("fcitx5 --disable notificationitem")
-a.launch_on_start("cozy-battery-monitor")
+-- Battery/power policy is handled by battery-monitor.timer (systemd user).
 
 -- 3. Visual Baseline & Wallpaper
 a.exec_on_start("if [ -f \"$HOME/.local/state/Cozy/current-wallpaper\" ]; then \"$HOME/.config/matugen/bin/wallpaper-apply\" \"$HOME/.local/state/Cozy/current-wallpaper\"; fi")

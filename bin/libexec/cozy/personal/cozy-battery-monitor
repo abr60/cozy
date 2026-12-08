@@ -1,44 +1,30 @@
 #!/bin/bash
 # cozy:summary=UPower battery event daemon (oneshot, timer-driven)
 # battery-monitor — UPower-based battery event daemon
-# Runs every 30s via battery-monitor.timer; detects plug/unplug and battery %,
-# applies power profile, and sets absolute brightness only when the "tier" changes.
-# Manual brightness adjustments persist until the tier changes.
+# Runs every 30s via battery-monitor.timer; detects AC/battery tier, applies
+# profile+brightness only on tier change, warns once at 20%, and at <=10%
+# triggers the battery-low hook then suspends after 60s unless AC returns.
 
 # ── Configuration ────────────────────────────────────────────────────────────
-readonly SOUND_DIR="$HOME/.config/hypr/assets/sounds"
 readonly BAT_DEV=$(upower -e | grep 'BAT' | head -n 1)
-readonly AC_DEV="/sys/class/power_supply/AC"
 
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 TIER_FILE="$RUNTIME_DIR/cozy-brightness-tier"
-TRESHOLD=30 # % — power-saver / mid threshold
-CRITICAL=10 # % — ultra-low / low threshold
+WARN20_FILE="$RUNTIME_DIR/cozy-battery-warned-20"
+IDLE_REENABLE_ARMED_FILE="$RUNTIME_DIR/cozy-battery-idle-reenable-armed"
+SUSPEND_FIRED_FILE="$RUNTIME_DIR/cozy-battery-suspend-fired"
+LOCK_FILE="$RUNTIME_DIR/cozy-battery-monitor.lock"
+SAVER_MAX=30  # % — <=30 uses saver tier
+CRITICAL=10   # % — <=10 uses critical tier / suspend policy
+WARN=20       # % — first warning
 
 mkdir -p "$RUNTIME_DIR" 2>/dev/null || true
 
+# Only one monitor run at a time (the 10% countdown holds the lock).
+exec 9>"$LOCK_FILE"
+flock -n 9 || exit 0
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
-
-play_alert() {
-  local sound_file="$1"
-  local target_vol="${2:-80%}"
-
-  command -v pactl &>/dev/null || return 0
-  command -v pw-play &>/dev/null || return 0
-
-  local original_vol original_mute
-  original_vol=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null |
-    awk -F '/' '{print $2}' | head -n 1 | tr -d '% ')
-  original_mute=$(pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null | awk '{print $2}')
-
-  pactl set-sink-mute @DEFAULT_SINK@ 0 2>/dev/null || true
-  pactl set-sink-volume @DEFAULT_SINK@ "$target_vol" 2>/dev/null || true
-
-  pw-play "$sound_file" 2>/dev/null || true
-
-  [[ -n "$original_vol" ]] && pactl set-sink-volume @DEFAULT_SINK@ "${original_vol}%" 2>/dev/null || true
-  [[ "$original_mute" == "yes" ]] && pactl set-sink-mute @DEFAULT_SINK@ 1 2>/dev/null || true
-}
 
 # Set absolute display brightness. No clamp — caller must supply 1–100.
 set_brightness() {
@@ -48,12 +34,9 @@ set_brightness() {
 }
 
 # Read the last-applied tier from the runtime file.
-# Returns: ac|high|mid|low  or "none" if file missing
 read_tier() {
   if [[ -f "$TIER_FILE" ]]; then
-    local tier
-    tier=$(cat "$TIER_FILE" 2>/dev/null) || echo "none"
-    echo "$tier"
+    cat "$TIER_FILE" 2>/dev/null || echo "none"
   else
     echo "none"
   fi
@@ -68,107 +51,138 @@ write_tier() {
   mv "$tmpfile" "$TIER_FILE"
 }
 
-# Compute the current tier string based on AC + battery %.
-# Uses sysfs AC device as primary (instant, reacts to plug/unplug).
-# Falls back to upower only if sysfs is unavailable.
+on_ac_power() {
+  local ps type scope
+  local ps_dir="${COZY_POWER_SUPPLY_DIR:-/sys/class/power_supply}"
+  for ps in "$ps_dir"/*; do
+    [[ -r $ps/online && -r $ps/type ]] || continue
+    type=$(cat "$ps/type" 2>/dev/null) || continue
+    [[ $type == "Mains" || $type == "USB" ]] || continue
+    # Ignore device-scope USB ports (per-port gadget nodes), same rule as
+    # bat-screentime-hook / powerprofiles-set.
+    if [[ -r $ps/scope ]]; then
+      scope=$(cat "$ps/scope" 2>/dev/null) || scope=""
+      [[ $scope == "Device" ]] && continue
+    fi
+    if [[ $(cat "$ps/online" 2>/dev/null) == "1" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+read_capacity() {
+  local value=""
+  local cap_file="${COZY_BATTERY_CAPACITY_FILE:-}"
+  if [[ -n $cap_file && -r $cap_file ]]; then
+    value=$(cat "$cap_file" 2>/dev/null)
+  elif [[ -n $BAT_DEV ]]; then
+    value=$(upower -i "$BAT_DEV" 2>/dev/null | awk '/percentage/ {gsub(/%/, "", $2); printf "%d", $2; exit}')
+  fi
+  [[ $value =~ ^[0-9]+$ ]] || value=""
+  printf '%s' "$value"
+}
+
+# Compute tier: ac | high (>30) | saver (11-30) | critical (<=10).
 compute_tier() {
-  on_ac="no"
-
-  # ── Primary: sysfs AC device ────────────────────────────────────────────
-  if [[ -r "$AC_DEV/online" ]]; then
-    ac_online=$(cat "$AC_DEV/online" 2>/dev/null)
-    if [[ "$ac_online" == "1" ]]; then
-      on_ac="charging"
-    fi
-  fi
-
-  # ── Fallback: upower (only if sysfs gave us no info) ────────────────────
-  if [[ "$on_ac" == "no" ]]; then
-    # Check upower state — look for "charging" explicitly, not just "state:*charging"
-    upower_state=$(upower -i "$BAT_DEV" 2>/dev/null | awk '/^ *state:/ {print $2}')
-    if [[ "$upower_state" == "charging" ]]; then
-      on_ac="charging"
-    fi
-  fi
-
-  # ── Determine tier ──────────────────────────────────────────────────────
-  if [[ "$on_ac" == "charging" ]]; then
+  local capacity="$1"
+  if on_ac_power; then
     echo "ac"
     return
   fi
 
-  # Battery mode — read capacity
-  capacity=""
-  if upower -i "$BAT_DEV" 2>/dev/null | grep -q 'percentage'; then
-    capacity=$(upower -i "$BAT_DEV" 2>/dev/null | awk '/percentage/ {print $2}' | tr -d '%') || true
-  fi
+  [[ $capacity =~ ^[0-9]+$ ]] || { echo "high"; return; }
 
-  # Default if we can't read capacity
-  [[ -z "$capacity" || ! "$capacity" =~ ^[0-9]+$ ]] && {
-    echo "mid"
-    return
-  }
-
-  if ((capacity >= 30)); then
+  if ((capacity > SAVER_MAX)); then
     echo "high"
-  elif ((capacity >= CRITICAL)); then
-    echo "mid"
+  elif ((capacity > CRITICAL)); then
+    echo "saver"
   else
-    echo "low"
+    echo "critical"
   fi
 }
 
 # ── Entry Point ───────────────────────────────────────────────────────────────
 
-# Guard: exit if no battery
-if [[ -z "$BAT_DEV" ]]; then
-  echo "battery-monitor: no battery device found via upower" >&2
-  exit 1
-fi
-
-# ── Check AC status & compute current tier ────────────────────────────────────
-current_tier=$(compute_tier)
+capacity=$(read_capacity)
+current_tier=$(compute_tier "$capacity")
 previous_tier=$(read_tier)
 
-# ── Apply power profile ───────────────────────────────────────────────────────
-# Always enforce the power profile (idempotent, harmless every tick)
+# ── Tier targets (apply only on tier change) ─────────────────────────────────
 case "$current_tier" in
 ac)
-  powerprofilesctl set performance 2>/dev/null || true
+  target_profile="balanced"
   target_brightness="25"
   ;;
 high)
-  powerprofilesctl set balanced 2>/dev/null || true
+  target_profile="balanced"
   target_brightness="15"
   ;;
-mid)
-  powerprofilesctl set power-saver 2>/dev/null || true
+saver)
+  target_profile="power-saver"
   target_brightness="10"
   ;;
-low)
-  powerprofilesctl set power-saver 2>/dev/null || true
+critical)
+  target_profile="power-saver"
   target_brightness="5"
   ;;
 *)
-  # No tier info — default to balanced + 35%
-  powerprofilesctl set balanced 2>/dev/null || true
+  target_profile="balanced"
   target_brightness="15"
   ;;
 esac
 
-# ── Brightness tier override ─────────────────────────────────────────────────
-# Only set brightness when the tier changes. Manual adjustments persist.
 if [[ "$current_tier" != "$previous_tier" ]]; then
-  # Tier changed — apply the baseline brightness for the new tier
   write_tier "$current_tier"
+  powerprofilesctl set "$target_profile" 2>/dev/null || true
   set_brightness "$target_brightness"
-  # If we were previously on a different tier, the old brightness level
-  # is lost (expected — state change resets to baseline).
-else
-  # Tier unchanged — do nothing to brightness.
-  # Manual adjustments (up/down keys) persist until the next tier change.
-  :
 fi
 
-# Exit cleanly — the timer will re-invoke this script every 30s
+# ── Battery warnings / policy ────────────────────────────────────────────────
+# Clear warn/idle-reenable only when battery rises above 20% (or is unknown on AC).
+if [[ $capacity =~ ^[0-9]+$ ]] && ((capacity > WARN)); then
+  rm -f "$WARN20_FILE" "$IDLE_REENABLE_ARMED_FILE"
+elif [[ "$current_tier" == "ac" ]] && [[ ! $capacity =~ ^[0-9]+$ ]]; then
+  rm -f "$WARN20_FILE" "$IDLE_REENABLE_ARMED_FILE"
+fi
+
+# Re-arm suspend only after the battery rises above 10%.
+if [[ $capacity =~ ^[0-9]+$ ]] && ((capacity > CRITICAL)); then
+  rm -f "$SUSPEND_FIRED_FILE"
+fi
+
+if [[ "$current_tier" != "ac" ]] && [[ $capacity =~ ^[0-9]+$ ]]; then
+  # At/below 20%: set idle-reenable flag on first observation of this low-battery
+  # episode, even if hypridle is already running. Clear only above 20%.
+  if ((capacity <= WARN)) && [[ ! -f "$IDLE_REENABLE_ARMED_FILE" ]]; then
+    : >"$IDLE_REENABLE_ARMED_FILE"
+    if ! pgrep -x hypridle >/dev/null; then
+      uwsm-app -- hypridle >/dev/null 2>&1 9>&- &
+      notify-send -u normal -i battery-caution         "Idle locking re-enabled" "Battery is at ${capacity}%." 2>/dev/null || true
+      pkill -RTMIN+9 waybar 2>/dev/null || true
+    fi
+  fi
+
+  # Warn once at 20%.
+  if ((capacity <= WARN)) && [[ ! -f "$WARN20_FILE" ]]; then
+    notify-send -u normal -i battery-caution       "Battery at ${capacity}%" "Consider plugging in soon." 2>/dev/null || true
+    : >"$WARN20_FILE"
+  fi
+
+  # At/below 10%: hook + warning + suspend once. Never re-arm at <=10%.
+  if ((capacity <= CRITICAL)) && [[ ! -f "$SUSPEND_FIRED_FILE" ]]; then
+    : >"$SUSPEND_FIRED_FILE"
+    command -v hook &>/dev/null && hook battery-low "$capacity" 9>&- || true
+    notify-send -u critical -i battery-low       "Battery at ${capacity}%" "Suspending in 60 seconds unless you plug in." 2>/dev/null || true
+    sleep 60
+    # Cancel countdown if AC is back; do not clear suspend-fired.
+    if ! on_ac_power; then
+      current_capacity=$(read_capacity)
+      if [[ $current_capacity =~ ^[0-9]+$ ]] && ((current_capacity <= CRITICAL)); then
+        systemctl suspend 2>/dev/null || true
+      fi
+    fi
+  fi
+fi
+
 exit 0

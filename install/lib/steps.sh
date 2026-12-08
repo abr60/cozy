@@ -31,6 +31,7 @@ SETUP_STEPS=(
   "extras/vpn.sh|Services|WireGuard VPN setup|10|yes|warn|"
   "hardware/battery-low-hook.sh|Services|Low-battery hook|2|no|warn|"
   "hardware/battery-saver.sh|Services|Battery saver|2|no|warn|"
+  "hardware/battery-charge-threshold.sh|Services|Battery charge threshold|2|no|warn|"
   "hardware/keyboard-idle.sh|Services|Keyboard idle|2|no|warn|"
   "login/ly.sh|Login|Ly display manager|20|yes|warn|"
   "login/limine.sh|Login|Limine bootloader|45|yes|fail|"

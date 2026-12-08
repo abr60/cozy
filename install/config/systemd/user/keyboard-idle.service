@@ -1,5 +1,5 @@
 [Unit]
-Description=Cozy Keyboard Idle — turn off keyboard backlight after 10 minutes of inactivity
+Description=Cozy Keyboard Idle — turn off keyboard backlight after 30 seconds of inactivity
 Documentation=man:keyboard-idle(1)
 After=graphical-session.target
 Requires=battery-monitor.service
