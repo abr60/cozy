@@ -1,30 +1,32 @@
-#!/bin/sh
+#!/bin/bash
 status="$(nmcli general status | grep -oh "\w*connect\w*")"
 
 if [[ "$status" == "disconnected" ]]; then
   printf "Disconnected 󰤮⠀"
 elif [[ "$status" == "connecting" ]]; then
-  proc "Connecting 󱍸⠀"
+  printf "Connecting 󱍸⠀"
 elif [[ "$status" == "connected" ]]; then
-  wow="$(echo $(nmcli con show --active | awk 'NR==2 {print $5}'))"
-  if [ "$wow" == "ethernet" ]
-  then
+  if nmcli -t -f TYPE,STATE device | grep -q '^ethernet:connected'; then
     #printf "Wierd In "
     printf "󰈀⠀\n"
   else
-    #ssid="$(echo $(nmcli -g name connection show --active | awk 'NR==1'))"
+    #ssid="$(nmcli -g name connection show --active | awk 'NR==1')"
     #printf "$ssid  "
-    strength="$(echo $(awk 'NR==3 {print $3}' /proc/net/wireless) | sed 's/\.//g')"
-    if [[ "$?" == "0" ]]; then
-      if [[ "$strength" -eq "0" ]]; then
+    strength="$(awk 'NR==3 {print $3}' /proc/net/wireless | sed 's/\.//g')"
+    if [[ "$strength" =~ ^[0-9]+$ ]]; then
+      pct=$(( strength * 100 / 70 ))
+      if (( pct > 100 )); then
+        pct=100
+      fi
+      if (( pct == 0 )); then
         printf "󰤯⠀\n"
-      elif [[ ("$strength" -ge "0") && ("$strength" -le "25") ]]; then
-        printf "󰤟⠀\n"  
-      elif [[ ("$strength" -ge "25") && ("$strength" -le "50") ]]; then
+      elif (( pct <= 25 )); then
+        printf "󰤟⠀\n"
+      elif (( pct <= 50 )); then
         printf "󰤢⠀\n"
-      elif [[ ("$strength" -ge "50") && ("$strength" -le "75") ]]; then
+      elif (( pct <= 75 )); then
         printf "󰤥⠀\n"
-      elif [[ ("$strength" -ge "75") && ("$strength" -le "100") ]]; then
+      else
         printf "󰤨⠀\n"
       fi
     else
