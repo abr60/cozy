@@ -134,6 +134,9 @@ esac
 
 if [[ "$current_tier" != "$previous_tier" ]]; then
   write_tier "$current_tier"
+  # A tier brightness change overrides any active idle-dim state; clear it so
+  # resume cannot restore a stale pre-dim brightness.
+  rm -f "$RUNTIME_DIR/cozy-display-dim.state"
   powerprofilesctl set "$target_profile" 2>/dev/null || true
   set_brightness "$target_brightness"
 fi

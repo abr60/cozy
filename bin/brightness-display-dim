@@ -1,0 +1,41 @@
+#!/bin/bash
+# cozy:summary=Dim display for idle to half current brightness (min 1%).
+# Never raises brightness. Saves pre-dim brightness once; if a dim state already
+# exists, does not dim again.
+
+set -euo pipefail
+
+runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
+state_file="$runtime_dir/cozy-display-dim.state"
+
+# If a dim state already exists, do not dim again.
+[[ -f $state_file ]] && exit 0
+
+exec 9>"$runtime_dir/brightness-display.lock"
+flock 9
+
+device="$(ls -1 /sys/class/backlight 2>/dev/null | head -n1 || true)"
+for candidate in amdgpu_bl* intel_backlight acpi_video*; do
+  if [[ -e /sys/class/backlight/$candidate ]]; then
+    device="$candidate"
+    break
+  fi
+done
+[[ -n ${device:-} ]] || exit 0
+
+current=$(brightnessctl -d "$device" -m 2>/dev/null | cut -d',' -f4 | tr -d '%' || true)
+[[ $current =~ ^[0-9]+$ ]] || exit 0
+
+target=$(( current / 2 ))
+(( target >= 1 )) || target=1
+
+# Never raise brightness.
+if (( current <= target )); then
+  exit 0
+fi
+
+tmp=$(mktemp "$runtime_dir/cozy-display-dim.XXXXXX")
+printf 'saved=%s\ndim=%s\n' "$current" "$target" > "$tmp"
+mv "$tmp" "$state_file"
+
+brightnessctl -d "$device" set "${target}%" >/dev/null 2>&1 || true

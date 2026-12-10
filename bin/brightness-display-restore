@@ -1,0 +1,39 @@
+#!/bin/bash
+# cozy:summary=Restore display brightness after an idle dim (no-op if not dimmed).
+
+set -euo pipefail
+
+runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
+state_file="$runtime_dir/cozy-display-dim.state"
+[[ -f $state_file ]] || exit 0
+
+saved=$(awk -F= '$1=="saved" {print $2; exit}' "$state_file" 2>/dev/null || true)
+dim=$(awk -F= '$1=="dim" {print $2; exit}' "$state_file" 2>/dev/null || true)
+[[ $saved =~ ^[0-9]+$ ]] || { rm -f "$state_file"; exit 0; }
+[[ $dim =~ ^[0-9]+$ ]] || { rm -f "$state_file"; exit 0; }
+
+exec 9>"$runtime_dir/brightness-display.lock"
+flock 9
+
+device="$(ls -1 /sys/class/backlight 2>/dev/null | head -n1 || true)"
+for candidate in amdgpu_bl* intel_backlight acpi_video*; do
+  if [[ -e /sys/class/backlight/$candidate ]]; then
+    device="$candidate"
+    break
+  fi
+done
+if [[ -z ${device:-} ]]; then
+  rm -f "$state_file"
+  exit 0
+fi
+
+current=$(brightnessctl -d "$device" -m 2>/dev/null | cut -d',' -f4 | tr -d '%' || true)
+[[ $current =~ ^[0-9]+$ ]] || current=0
+
+# Restore only when the screen is still at the dimmed level we set.
+# This avoids overwriting manual/tier changes made while dimmed.
+if (( current == dim )); then
+  brightnessctl -d "$device" set "${saved}%" >/dev/null 2>&1 || true
+fi
+
+rm -f "$state_file"

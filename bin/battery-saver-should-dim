@@ -1,0 +1,46 @@
+#!/bin/bash
+# cozy:summary=Exit 0 when the dim listener should run for current power/battery state.
+# Usage: battery-saver-should-dim ac|battery|battery-lte30
+# Used by hypridle condition_cmd (hypridle 0.1.8): exit 0 = proceed, non-zero = defer.
+
+mode="${1:-}"
+[[ -n $mode ]] || exit 1
+
+ac_present() {
+  ac-present
+}
+
+capacity() {
+  local bat cap
+    for bat in /sys/class/power_supply/BAT*; do
+    [[ -r $bat/capacity ]] || continue
+    cap=$(cat "$bat/capacity" 2>/dev/null) || continue
+    [[ $cap =~ ^[0-9]+$ ]] || continue
+    printf '%s\n' "$cap"
+    return 0
+  done
+  return 1
+}
+
+case "$mode" in
+  ac)
+    ac_present
+    ;;
+  battery)
+    ac_present && exit 1
+    cap=$(capacity) || cap=""
+    # Unreadable capacity: assume on battery >30% (safer than aggressive suspend).
+    [[ $cap =~ ^[0-9]+$ ]] || exit 0
+    (( cap > 30 ))
+    ;;
+  battery-lte30)
+    ac_present && exit 1
+    cap=$(capacity) || cap=""
+    # Unreadable capacity: do not match <=30% policy.
+    [[ $cap =~ ^[0-9]+$ ]] || exit 1
+    (( cap <= 30 ))
+    ;;
+  *)
+    exit 1
+    ;;
+esac
