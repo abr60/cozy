@@ -76,3 +76,7 @@ cozy test agent-skills
 
 The test also enforces that each `SKILL.md` has a `name:` matching its directory and a description of 1–1024
 characters after folded lines are joined.
+
+Walk every new or changed skill cold before handing it off: could an agent that has never seen this repo
+get from `SKILL.md` to the right file and a verify command within two more reads? If not, fix the routing,
+not the reader.

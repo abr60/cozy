@@ -8,6 +8,7 @@ Read this before changing shell commands, installers, Lua config, or agent wirin
 bash -n bin/libexec/cozy/**/* setup.sh update.sh install/**/*.sh
 luac -p ~/.config/hypr/*.lua
 cozy check paths
+cozy check docs
 cozy test paths
 cozy test agent-skills
 ```
@@ -24,6 +25,11 @@ linker changes.
 - relinking repoints own-links, adds new skills, and drops retired ones
 - user-owned folders and links with the same name survive untouched
 - each `SKILL.md` has a matching `name:` and a folded `description` of 1–1024 characters
+
+## Doc References
+
+`cozy check docs` verifies that Markdown links and inline path references in agent-facing docs resolve: `AGENTS.md`,
+`CLAUDE.md`, `agents/skills/`, the shipped skills, and `docs/`. Run it when you move, rename, or add documentation.
 
 ## Path Portability
 

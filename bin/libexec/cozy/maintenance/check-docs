@@ -1,0 +1,89 @@
+#!/bin/bash
+# cozy:summary=Check agent docs for broken links and unresolved path references.
+# cozy:group=check
+# cozy:name=docs
+
+set -uo pipefail
+
+SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}")"
+REPO_ROOT="$(cd -- "$(dirname -- "$SCRIPT_PATH")/../../../.." && pwd -P)"
+
+cd "$REPO_ROOT" || exit 1
+
+failures=0
+
+report() {
+    printf 'DOC CHECK: %s\n' "$*"
+    failures=$((failures + 1))
+}
+
+# Agent-facing docs. Markdown links resolve against the file's own directory;
+# inline `path` spans in the entry files resolve against the repo root, because
+# those files route to everything else.
+entry_files=(AGENTS.md CLAUDE.md)
+doc_files=()
+while IFS= read -r -d '' file; do
+    [[ "$file" == *.md ]] || continue
+    doc_files+=("$file")
+done < <(git ls-files -z -- AGENTS.md CLAUDE.md agents/skills default/agents/skills docs)
+
+check_link() {
+    local file="$1" line="$2" target="$3"
+    local base_dir resolved
+
+    target="${target%%#*}"
+    target="${target%%\?*}"
+    [[ -z "$target" ]] && return 0
+
+    case "$target" in
+        http://* | https://* | mailto:* | ftp://* | '#'*) return 0 ;;
+    esac
+
+    # Absolute paths are system paths, not paths inside the repo.
+    [[ "$target" == /* ]] && return 0
+
+    base_dir="$(dirname -- "$file")"
+    resolved="$(realpath -m -- "$base_dir/$target" 2>/dev/null)" || return 0
+    [[ -e "$resolved" ]] || report "$file:$line missing link target: $target"
+}
+
+check_span() {
+    local file="$1" line="$2" token="$3"
+
+    [[ "$token" == */* ]] || return 0
+    # Only path-shaped tokens: no spaces, globs, quotes, or shell punctuation.
+    [[ "$token" =~ ^[A-Za-z0-9._/@+%-]+$ ]] || return 0
+    [[ "$token" == *..* ]] && return 0
+
+    case "$token" in
+        '/'* | '-'* | '#'*) return 0 ;;
+    esac
+
+    [[ -e "$token" ]] || report "$file:$line missing path: $token"
+}
+
+for file in "${doc_files[@]}"; do
+    while IFS=: read -r line match; do
+        target="${match##*](}"
+        target="${target%)}"
+        # Drop an optional Markdown link title: [x](path "title").
+        target="${target%%[[:space:]]*}"
+        check_link "$file" "$line" "$target"
+    done < <(grep -n -o -E '\[[^][]*\]\([^()]*\)' -- "$file" || true)
+done
+
+for file in "${entry_files[@]}"; do
+    [[ -f "$file" ]] || continue
+    while IFS=: read -r line match; do
+        token="${match#\`}"
+        token="${token%\`}"
+        check_span "$file" "$line" "$token"
+    done < <(grep -n -o -E '`[^`]+`' -- "$file" || true)
+done
+
+if (( failures > 0 )); then
+    printf '%d doc issue(s) found.\n' "$failures" >&2
+    exit 1
+fi
+
+printf 'Doc check clean.\n'

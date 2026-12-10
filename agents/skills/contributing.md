@@ -12,7 +12,7 @@ Read this before changing the Cozy repository itself. End-user customization fol
 - Adding a menu entry: edit `bin/libexec/cozy/desktop/menu` (`bin/menu` is a symlink), wire into the parent menu + `go_to_menu()`. Keep `menu()` width 295px, listview 15 lines.
 - Adding a bin command: create `bin/libexec/cozy/<group>/<name>`, symlink `bin/<name>` to it, add `# cozy:summary=` metadata, `chmod +x`; dispatcher `bin/cozy` auto-discovers it. See [`command-metadata.md`](command-metadata.md).
 - Portability: `cozy check paths` audits tracked files for hardcoded home paths and non-relative symlinks; `cozy relink` repairs Cozy-owned symlinks with relative targets; `cozy test paths` verifies generation with a fake `HOME`.
-- Before commit: `bash -n` every changed shell script, `luac -p` changed Lua, and `cozy test agent-skills`.
+- Before commit: `bash -n` every changed shell script, `luac -p` changed Lua, `cozy check docs` after moving or renaming docs, and `cozy test agent-skills`.
 - Commits should be atomic and messages succinct.
 
 ## Paths

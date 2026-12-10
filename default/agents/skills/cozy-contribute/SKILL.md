@@ -111,5 +111,5 @@ cd cozy
 ```
 
 Follow this repository's `AGENTS.md` and `agents/skills/` guides. Keep commits atomic, run the focused checks from
-[`testing.md`](../../../agents/skills/testing.md), then open the PR with `gh pr create`. Visual changes should include
+[`testing.md`](../../../../agents/skills/testing.md), then open the PR with `gh pr create`. Visual changes should include
 before/after captures attached with `gh pr create --attach`.

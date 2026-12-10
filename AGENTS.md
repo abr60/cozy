@@ -19,7 +19,8 @@ Three documentation trees, split by genre and audience:
 - `agents/skills/` — task procedures for anyone working on this codebase
 - `docs/` — reference on how the system is shaped; task guides link here for depth
 - `default/agents/skills/` — shipped skills for end users, linked into every agent harness
-- `manual/` — end-user documentation, never codebase internals
+
+`cozy check docs` verifies that links and path references in these docs resolve.
 
 ## Skill Rules
 
