@@ -40,17 +40,56 @@ log_rain() {
     fi
 }
 
+pick_console_size() {
+    best_rows=""
+    best_cols=""
+    best_area=0
+    for tty in /dev/tty1 /dev/tty /dev/tty2 /dev/console; do
+        [ -c "$tty" ] || continue
+        size=$(stty size < "$tty" 2>/dev/null || true)
+        [ -n "$size" ] || continue
+        rows=${size%% *}
+        cols=${size##* }
+        case "$rows$cols" in *[!0-9]*|"") continue ;; esac
+        [ "$rows" -gt 0 ] && [ "$cols" -gt 0 ] || continue
+        area=$((rows * cols))
+        if [ "$area" -gt "$best_area" ]; then
+            best_rows=$rows
+            best_cols=$cols
+            best_area=$area
+        fi
+    done
+    [ -n "$best_rows" ] && [ -n "$best_cols" ] && printf '%s %s\n' "$best_rows" "$best_cols"
+}
+
 if [ -z "$RAIN_GEN" ]; then
     log_rain "generate-rain.py not found; keeping existing rain.dur"
 else
-    size=$(stty size 2>/dev/null </dev/tty)
-    [ -n "$size" ] || size=$(stty size 2>/dev/null </dev/tty2)
+    # The early boot console can briefly report the 160x50 dummy size before the
+    # real DRM driver takes over. Wait a moment for the real size to settle.
+    attempt=0
+    size=""
+    while [ "$attempt" -lt 10 ]; do
+        size=$(pick_console_size || true)
+        if [ -n "$size" ]; then
+            set -- $size
+            if [ "$1" != "50" ] || [ "$2" != "160" ]; then
+                break
+            fi
+        fi
+        attempt=$((attempt + 1))
+        sleep 0.2
+    done
+
     set -- $size
     if [ -z "$1" ] || [ -z "$2" ]; then
         log_rain "could not read console size; keeping existing rain.dur"
-    elif python3 "$RAIN_GEN" /etc/ly/rain.dur "$2" "$1" >/dev/null 2>&1; then
-        :
     else
-        log_rain "rain regeneration failed; keeping existing rain.dur"
+        err=$(python3 "$RAIN_GEN" /etc/ly/rain.dur "$2" "$1" 2>&1) && rc=0 || rc=$?
+        if [ "$rc" -eq 0 ]; then
+            log_rain "regenerated rain.dur for ${2}x${1} using $RAIN_GEN"
+        else
+            log_rain "rain regeneration failed (${2}x${1}, $RAIN_GEN): $err"
+        fi
     fi
 fi
