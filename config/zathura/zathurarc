@@ -1,0 +1,85 @@
+# Zathura config ported from the old Sioyek setup (cozy/config/sioyek/).
+# Sioyek-only features with no zathura equivalent: smart_jump_under_cursor,
+# portals, Sioyek's highlight/annotation DB workflow, and startup fullscreen.
+
+# --- UI / window ---
+set font "JetBrainsMono Nerd Font 12"
+set guioptions "s"                # statusbar only (no scrollbars)
+set window-title-basename true
+set statusbar-home-tilde true
+set selection-clipboard clipboard
+set adjust-open "width"
+
+# --- Gruvbox Dark (matches sioyek prefs) ---
+set default-bg              "#282828"
+set default-fg              "#ebdbb2"
+set statusbar-bg            "#282828"
+set statusbar-fg            "#ebdbb2"
+set inputbar-bg             "#282828"
+set inputbar-fg             "#ebdbb2"
+set notification-bg         "#282828"
+set notification-fg         "#ebdbb2"
+set notification-error-bg   "#282828"
+set notification-error-fg   "#fb4934"
+set notification-warning-bg "#282828"
+set notification-warning-fg "#fabd2f"
+set completion-bg           "#282828"
+set completion-fg           "#ebdbb2"
+set completion-group-bg     "#3c3836"
+set completion-group-fg     "#ebdbb2"
+set completion-highlight-bg "#689d6a"
+set completion-highlight-fg "#282828"
+set index-bg                "#282828"
+set index-fg                "#ebdbb2"
+set index-active-bg         "#689d6a"
+set index-active-fg         "#282828"
+
+# Recolor (Sioyek custom_background/text_color + toggle_custom_color/dark)
+# Off by default (like Sioyek: colors configured, toggled manually with c/d).
+set recolor                 false
+set recolor-keephue         true
+set recolor-lightcolor      "#282828"
+set recolor-darkcolor       "#ebdbb2"
+
+# Search/link highlights (Sioyek: aqua search, orange link labels)
+set highlight-color         "rgba(104,157,106,0.50)"
+set highlight-active-color  "rgba(211,122,102,0.80)"
+set highlight-fg            "#282828"
+set render-loading-bg       "#282828"
+set render-loading-fg       "#ebdbb2"
+
+# --- Navigation (sioyek keys) ---
+map <C-d> scroll half-down
+map <C-u> scroll half-up
+map gg goto top
+map ge goto bottom
+map <BackSpace> jumplist backward
+
+# Follow links / fullscreen (sioyek: C-f overview_f, f fullscreen)
+map <C-f> follow
+map f toggle_fullscreen
+
+# --- View modes ---
+map b toggle_statusbar
+map B toggle_statusbar
+map c recolor
+map d recolor
+map D toggle_page_mode
+map w adjust_window width
+map t toggle_index
+map G focus_inputbar ":goto "
+map R rotate rotate-cw
+
+# --- Files / session ---
+map o focus_inputbar ":open "
+map <C-r> reload
+map q quit
+map Q quit
+
+# --- Search (keep familiar n/N) ---
+map n search forward
+map N search backward
+map / focus_inputbar "/"
+
+# --- Bookmarks (zathura mark model, closest analogue) ---
+map a feedkeys ":bmark "

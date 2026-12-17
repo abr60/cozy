@@ -35,10 +35,9 @@ for mime in video/mp4 video/x-msvideo video/x-matroska video/x-flv \
 done
 ok "Default video player: mpv"
 
-# PDF — Sioyek
-xdg-mime default sioyek.desktop application/pdf 2>/dev/null || \
-xdg-mime default org.gnome.Evince.desktop application/pdf 2>/dev/null || true
-ok "Default PDF viewer: Sioyek"
+# PDF — zathura
+xdg-mime default org.pwmt.zathura.desktop application/pdf 2>/dev/null || true
+ok "Default PDF viewer: zathura"
 
 # Text — Neovim
 for mime in text/plain text/english text/x-makefile text/x-c++hdr \
