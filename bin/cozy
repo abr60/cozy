@@ -28,6 +28,7 @@ declare -A GROUP_DESCRIPTIONS
 
 GROUP_DESCRIPTIONS[ac]="AC power detection"
 GROUP_DESCRIPTIONS[agent]="Coding agents, skills, and instructions"
+GROUP_DESCRIPTIONS[audio]="Audio device and speaker DSP controls"
 GROUP_DESCRIPTIONS[battery]="Battery status helpers"
 GROUP_DESCRIPTIONS[branch]="Cozy git branch management"
 GROUP_DESCRIPTIONS[branding]="About branding"

@@ -2,7 +2,8 @@
 
 # cozy:summary=Switch between audio outputs while preserving the mute status. By default mapped to Super + Mute.
 
-sinks=$(pactl -f json list sinks | jq '[.[] | select((.ports | length == 0) or ([.ports[]? | .availability != "not available"] | any))]')
+# Smart filters expose a virtual sink; it is not a separate output device.
+sinks=$(pactl -f json list sinks | jq '[.[] | select(.properties."filter.smart" != "true") | select((.ports | length == 0) or ([.ports[]? | .availability != "not available"] | any))]')
 sinks_count=$(echo "$sinks" | jq '. | length')
 
 if (( sinks_count == 0 )); then

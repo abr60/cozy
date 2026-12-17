@@ -335,8 +335,14 @@ show_setup_menu() {
   [[ -f ~/.config/hypr/input.lua ]] && options="$options\n  Input"
   options="$options\n  Defaults\n󰱔  DNS\n  Security\n  Config\n󱚤  Agents"
 
+  local dsp_state
+  dsp_state=$(audio-speaker-dsp status 2>/dev/null | sed 's/^Speaker DSP: //')
+  [[ -z $dsp_state ]] && dsp_state="unknown"
+  options="$options\n  Speaker DSP ($dsp_state)"
+
   case $(menu "Setup" "$options") in
   *Audio*) launch-audio ;;
+  *Speaker\ DSP*) audio-speaker-dsp toggle ;;
   *Wifi*) launch-wifi ;;
   *Bluetooth*) launch-bluetooth ;;
   *Power*) show_setup_power_menu ;;

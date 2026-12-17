@@ -36,6 +36,7 @@ a.bind("XF86NotificationCenter", "WhatsApp", { webapp = "https://web.whatsapp.co
 a.bind("XF86HangupPhone", "Toggle dark/light mode", "cozy-toggle-mode") -- F11 without Fn (Fn Lock off)
 
 -- === Hardware ===
+a.bind("SUPER + D", "Speaker DSP",  "audio-speaker-dsp toggle")
 a.bind("SUPER + M", "Comic (Latin)", "cozy-comic-translate lat")
 a.bind("SUPER + N", "Comic (Asian)", "cozy-comic-translate cjk")
 hl.unbind("SUPER + A")

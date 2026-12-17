@@ -1,0 +1,126 @@
+#!/bin/bash
+
+# cozy:summary=Enable, bypass, or inspect the internal speaker DSP
+# cozy:args=[on|off|toggle|status]
+# cozy:name=speaker-dsp
+# cozy:group=audio
+# cozy:examples=cozy audio speaker-dsp on | cozy audio speaker-dsp off | cozy audio speaker-dsp toggle | cozy audio speaker-dsp status
+
+FILTER_NODE="input.thinkpad_t14_speakers"
+OUTPUT_FILTER_NODE="output.thinkpad_t14_speakers"
+CONFIG_FILE="${COZY_PATH:-$HOME/.local/share/Cozy}/config/pipewire/pipewire.conf.d/51-speaker-dsp.conf"
+
+usage() {
+  echo "Usage: cozy audio speaker-dsp <on|off|toggle|status>"
+}
+
+die() {
+  echo "speaker-dsp: $*" >&2
+  exit 1
+}
+
+[[ -r $CONFIG_FILE ]] || die "config not found: $CONFIG_FILE"
+SPEAKER_SINK=$(jq -r '."context.modules"[0].args["capture.props"]["filter.smart.target"]."node.name" // empty' "$CONFIG_FILE")
+
+filter_id() {
+  pw-dump | jq -r --arg name "$FILTER_NODE" \
+    '[.[] | select(.info.props."node.name" == $name) | .id][0] // empty'
+}
+
+wait_filter_link() {
+  local attempts=${1:-12} i
+  for ((i = 0; i < attempts; i++)); do
+    if pw-dump | jq -e --arg out_name "$OUTPUT_FILTER_NODE" --arg sink_name "$SPEAKER_SINK" '
+      (.[] | select(.type == "PipeWire:Interface:Node" and .info.props."node.name" == $out_name) | .id) as $out
+      | (.[] | select(.type == "PipeWire:Interface:Node" and .info.props."node.name" == $sink_name) | .id) as $sink
+      | any(.[]; .type == "PipeWire:Interface:Link"
+          and (.info.props."link.output.node" | tostring) == ($out | tostring)
+          and (.info.props."link.input.node" | tostring) == ($sink | tostring))' >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  return 1
+}
+
+configured_disabled() {
+  jq -r '."context.modules"[0].args["capture.props"]["filter.smart.disabled"] // false' "$CONFIG_FILE"
+}
+
+current_state() {
+  local id
+  id=$(filter_id)
+
+  if [[ -n $id ]]; then
+    local metadata_value
+    metadata_value=$(pw-dump | jq -r --argjson id "$id" '
+      [.[] | select(.type == "PipeWire:Interface:Metadata" and .props."metadata.name" == "filters")
+       | .metadata[]? | select(.subject == $id and .key == "filter.smart.disabled")
+       | .value | tostring][0] // empty')
+    if [[ -n $metadata_value ]]; then
+      [[ $metadata_value == "true" ]] && echo "off" || echo "on"
+      return 0
+    fi
+  fi
+
+  [[ $(configured_disabled) == "true" ]] && echo "off" || echo "on"
+}
+
+set_state() {
+  local state=$1
+  local disabled=false
+  [[ $state == "off" ]] && disabled=true
+
+  local id
+  id=$(filter_id)
+  if [[ -n $id ]]; then
+    pw-metadata -n filters "$id" filter.smart.disabled "$disabled" Spa:String:JSON >/dev/null \
+      || die "could not update PipeWire filter metadata"
+  fi
+
+  local tmp="${CONFIG_FILE}.tmp.$$"
+  if ! jq --argjson disabled "$disabled" \
+    '."context.modules"[0].args["capture.props"]["filter.smart.disabled"] = $disabled' \
+    "$CONFIG_FILE" >"$tmp"; then
+    rm -f "$tmp"
+    die "could not update $CONFIG_FILE"
+  fi
+  mv "$tmp" "$CONFIG_FILE"
+
+  # WirePlumber may leave the filter output unlinked when toggling on from a graph
+  # that started with the filter disabled; reload with the saved config.
+  if [[ $state == "on" ]] && ! wait_filter_link 12; then
+    if systemctl --user restart pipewire.service pipewire-pulse.service wireplumber.service >/dev/null 2>&1; then
+      wait_filter_link 40 || true
+    fi
+  fi
+
+  local message="Speaker DSP: $state"
+  local icon="audio-speakers-symbolic"
+
+  if command -v cozy-swayosd-client >/dev/null; then
+    cozy-swayosd-client \
+      --custom-message "$message" \
+      --custom-icon "$icon" >/dev/null 2>&1
+  fi
+
+  if command -v notify-send >/dev/null; then
+    notify-send -u low -a "Speaker DSP" -i "$icon" "$message" >/dev/null 2>&1
+  fi
+
+  echo "$message"
+}
+
+case "${1:-status}" in
+  on) set_state "on" ;;
+  off) set_state "off" ;;
+  toggle)
+    [[ $(current_state) == "on" ]] && set_state "off" || set_state "on"
+    ;;
+  status) echo "Speaker DSP: $(current_state)" ;;
+  -h|--help|help) usage ;;
+  *)
+    usage >&2
+    exit 1
+    ;;
+esac

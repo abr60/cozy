@@ -638,9 +638,11 @@ PanelWindow {
                 try {
                     var j = JSON.parse(raw)
                     for (var i = 0; i < j.length; i++) {
+                        var p = j[i].properties || {}
+                        if (p["filter.smart"] === "true")
+                            continue
                         var d = j[i].description
                         if (!d || d === "(null)") {
-                            var p = j[i].properties || {}
                             d = p["device.description"] || p["alsa.card_name"] || j[i].name
                         }
                         out.push({ index: j[i].index, name: j[i].name, desc: d })
