@@ -11,84 +11,84 @@ let g:colors_name = "matugen"
 set background=dark
 
 
-hi Normal guifg=#f1dfd6 guibg=#1a110c
-hi NormalNC guifg=#f1dfd6 guibg=#1a110c
-hi NonText guifg=#a48c7f
-hi EndOfBuffer guifg=#1a110c
+hi Normal guifg=#e0e2e8 guibg=#101417
+hi NormalNC guifg=#e0e2e8 guibg=#101417
+hi NonText guifg=#8a929a
+hi EndOfBuffer guifg=#101417
 
-hi Comment guifg=#dcc1b3 gui=italic
-hi Delimiter guifg=#dcc1b3
-hi Operator guifg=#dcc1b3
-hi Todo guifg=#c9cc61 guibg=None gui=bold
+hi Comment guifg=#bfc7d1 gui=italic
+hi Delimiter guifg=#bfc7d1
+hi Operator guifg=#bfc7d1
+hi Todo guifg=#ebb2ff guibg=None gui=bold
 
-hi Identifier guifg=#f1dfd6
-hi Constant guifg=#c9cc61
-hi Number guifg=#c9cc61
-hi Boolean guifg=#c9cc61
-hi Type guifg=#c9cc61
-hi String guifg=#f7b995
-hi Special guifg=#ffb68a
-hi PreProc guifg=#ffb68a
-hi Function guifg=#ffb68a
-hi Statement guifg=#f7b995
-hi Keyword guifg=#f7b995
+hi Identifier guifg=#e0e2e8
+hi Constant guifg=#ebb2ff
+hi Number guifg=#ebb2ff
+hi Boolean guifg=#ebb2ff
+hi Type guifg=#ebb2ff
+hi String guifg=#aecae4
+hi Special guifg=#90cdff
+hi PreProc guifg=#90cdff
+hi Function guifg=#90cdff
+hi Statement guifg=#aecae4
+hi Keyword guifg=#aecae4
 
 hi Error guibg=#93000a guifg=#ffdad6
 hi ErrorMsg guifg=#ffb4ab
-hi WarningMsg guifg=#c9cc61
+hi WarningMsg guifg=#ebb2ff
 
-hi StatusLine guibg=#ffb68a guifg=#522300
-hi StatusLineNC guibg=#322822 guifg=#dcc1b3
-hi VertSplit guifg=#554338 guibg=#1a110c
-hi WinSeparator guifg=#554338 guibg=#1a110c
+hi StatusLine guibg=#90cdff guifg=#003350
+hi StatusLineNC guibg=#272a2e guifg=#bfc7d1
+hi VertSplit guifg=#40484f guibg=#101417
+hi WinSeparator guifg=#40484f guibg=#101417
 
-hi Visual guibg=#673c20 guifg=#ffd8c3
-hi Selection guibg=#673c20 guifg=#ffd8c3
-hi Search guibg=#686b00 guifg=#ffffff
-hi IncSearch guibg=#ffb68a guifg=#522300
-hi MatchParen guibg=#686b00 guifg=#ffffff gui=bold
+hi Visual guibg=#314c62 guifg=#cee7ff
+hi Selection guibg=#314c62 guifg=#cee7ff
+hi Search guibg=#b37cc8 guifg=#000000
+hi IncSearch guibg=#90cdff guifg=#003350
+hi MatchParen guibg=#b37cc8 guifg=#000000 gui=bold
 
-hi LineNr guifg=#dcc1b3 guibg=#231a14
-hi CursorLineNr guifg=#ffb68a gui=bold
-hi CursorLine guibg=#271e18
-hi CursorColumn guibg=#271e18
-hi Cursor guibg=#ffb68a guifg=#522300
-hi ColorColumn guibg=#231a14
-hi SignColumn guibg=#1a110c
-hi Folded guibg=#271e18 guifg=#dcc1b3
-hi FoldColumn guibg=#1a110c guifg=#dcc1b3
+hi LineNr guifg=#bfc7d1 guibg=#181c20
+hi CursorLineNr guifg=#90cdff gui=bold
+hi CursorLine guibg=#1c2024
+hi CursorColumn guibg=#1c2024
+hi Cursor guibg=#90cdff guifg=#003350
+hi ColorColumn guibg=#181c20
+hi SignColumn guibg=#101417
+hi Folded guibg=#1c2024 guifg=#bfc7d1
+hi FoldColumn guibg=#101417 guifg=#bfc7d1
 
-hi Pmenu guibg=#322822 guifg=#f1dfd6
-hi PmenuSel guibg=#673c20 guifg=#ffd8c3
-hi PmenuSbar guibg=#3e322c
-hi PmenuThumb guibg=#ffb68a
+hi Pmenu guibg=#272a2e guifg=#e0e2e8
+hi PmenuSel guibg=#314c62 guifg=#cee7ff
+hi PmenuSbar guibg=#313539
+hi PmenuThumb guibg=#90cdff
 
-hi TabLine guibg=#271e18 guifg=#dcc1b3
-hi TabLineSel guibg=#ffb68a guifg=#522300
-hi TabLineFill guibg=#271e18
+hi TabLine guibg=#1c2024 guifg=#bfc7d1
+hi TabLineSel guibg=#90cdff guifg=#003350
+hi TabLineFill guibg=#1c2024
 
-hi Directory guifg=#ffb68a
-hi Title guifg=#ffb68a gui=bold
+hi Directory guifg=#90cdff
+hi Title guifg=#90cdff gui=bold
 
-hi DiffAdd guibg=#a64e01 guifg=#ffffff
-hi DiffChange guibg=#686b00 guifg=#ffffff
+hi DiffAdd guibg=#4497d2 guifg=#000000
+hi DiffChange guibg=#b37cc8 guifg=#000000
 hi DiffDelete guibg=#93000a guifg=#ffdad6
-hi DiffText guibg=#ffb68a guifg=#522300
+hi DiffText guibg=#90cdff guifg=#003350
 
 hi DiagnosticError guifg=#ffb4ab
-hi DiagnosticWarn guifg=#c9cc61
-hi DiagnosticInfo guifg=#f7b995
-hi DiagnosticHint guifg=#dcc1b3
+hi DiagnosticWarn guifg=#ebb2ff
+hi DiagnosticInfo guifg=#aecae4
+hi DiagnosticHint guifg=#bfc7d1
 hi DiagnosticUnderlineError guisp=#ffb4ab gui=undercurl
-hi DiagnosticUnderlineWarn guisp=#c9cc61 gui=undercurl
-hi DiagnosticUnderlineInfo guisp=#f7b995 gui=undercurl
-hi DiagnosticUnderlineHint guisp=#dcc1b3 gui=undercurl
+hi DiagnosticUnderlineWarn guisp=#ebb2ff gui=undercurl
+hi DiagnosticUnderlineInfo guisp=#aecae4 gui=undercurl
+hi DiagnosticUnderlineHint guisp=#bfc7d1 gui=undercurl
 
 hi SpellBad guisp=#ffb4ab gui=undercurl
-hi SpellCap guisp=#c9cc61 gui=undercurl
-hi SpellLocal guisp=#f7b995 gui=undercurl
-hi SpellRare guisp=#ffb68a gui=undercurl
+hi SpellCap guisp=#ebb2ff gui=undercurl
+hi SpellLocal guisp=#aecae4 gui=undercurl
+hi SpellRare guisp=#90cdff gui=undercurl
 
-hi Added guifg=#ffb68a
-hi Changed guifg=#c9cc61
+hi Added guifg=#90cdff
+hi Changed guifg=#ebb2ff
 hi Removed guifg=#ffb4ab

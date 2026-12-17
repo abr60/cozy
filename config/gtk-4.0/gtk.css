@@ -5,13 +5,13 @@
 
 @media (prefers-color-scheme: light) {
     /* Accents */
-    @define-color accent_color #813b00;
-    @define-color accent_hover_color rgba(129, 59, 0, 0.08);
-    @define-color accent_vibrant_hover_color rgba(129, 59, 0, 0.18);
-    @define-color accent_active_color rgba(129, 59, 0, 0.1);
-    @define-color accent_vibrant_active_color rgba(129, 59, 0, 0.26);
+    @define-color accent_color #006192;
+    @define-color accent_hover_color rgba(0, 97, 146, 0.08);
+    @define-color accent_vibrant_hover_color rgba(0, 97, 146, 0.18);
+    @define-color accent_active_color rgba(0, 97, 146, 0.1);
+    @define-color accent_vibrant_active_color rgba(0, 97, 146, 0.26);
     @define-color accent_fg_color #ffffff;
-    @define-color accent_bg_color #813b00;
+    @define-color accent_bg_color #006192;
     @define-color destructive_bg_color #ffdad6;
     @define-color destructive_fg_color #410002;
     @define-color destructive_color #ba1a1a;
@@ -20,65 +20,65 @@
     @define-color success_color #374B3E;
 
     /* Base surfaces */
-    @define-color window_bg_color #fff8f5;
-    @define-color window_fg_color #231a14;
-    @define-color headerbar_bg_color #fdeae1;
-    @define-color headerbar_backdrop_color #fdeae1;
-    @define-color headerbar_fg_color #231a14;
-    @define-color card_bg_color #fdeae1;
-    @define-color card_fg_color #231a14;
-    @define-color sidebar_bg_color #fff8f5;
-    @define-color sidebar_fg_color #231a14;
-    @define-color sidebar_row_active_bg_color #fdbf9a;
-    @define-color sidebar_row_active_fg_color #583015;
-    @define-color secondary_sidebar_bg_color #fff1ea;
-    @define-color secondary_sidebar_backdrop_color #fff1ea;
-    @define-color secondary_sidebar_fg_color #554338;
+    @define-color window_bg_color #f7f9fe;
+    @define-color window_fg_color #181c20;
+    @define-color headerbar_bg_color #ebeef3;
+    @define-color headerbar_backdrop_color #ebeef3;
+    @define-color headerbar_fg_color #181c20;
+    @define-color card_bg_color #ebeef3;
+    @define-color card_fg_color #181c20;
+    @define-color sidebar_bg_color #f7f9fe;
+    @define-color sidebar_fg_color #181c20;
+    @define-color sidebar_row_active_bg_color #c7e3fe;
+    @define-color sidebar_row_active_fg_color #2e495f;
+    @define-color secondary_sidebar_bg_color #f1f4f9;
+    @define-color secondary_sidebar_backdrop_color #f1f4f9;
+    @define-color secondary_sidebar_fg_color #40484f;
     @define-color sidebar_border_color @sidebar_bg_color;
     @define-color sidebar_backdrop_color @sidebar_bg_color;
     @define-color view_bg_color #ffffff;
-    @define-color view_fg_color #231a14;
+    @define-color view_fg_color #181c20;
     @define-color overview_bg_color #ffffff;
-    @define-color overview_fg_color #231a14;
+    @define-color overview_fg_color #181c20;
 
     /* Popups */
-    @define-color popover_bg_color #f1dfd6;
-    @define-color popover_fg_color #231a14;
-    @define-color popover_fg_hover_color rgba(35, 26, 20, 0.08);
-    @define-color popover_fg_active_color rgba(35, 26, 20, 0.14);
-    @define-color dialog_bg_color #f7e4db;
-    @define-color dialog_fg_color #231a14;
-    @define-color thumbnail_bg_color #f7e4db;
-    @define-color thumbnail_fg_color #231a14;
+    @define-color popover_bg_color #e0e2e8;
+    @define-color popover_fg_color #181c20;
+    @define-color popover_fg_hover_color rgba(24, 28, 32, 0.08);
+    @define-color popover_fg_active_color rgba(24, 28, 32, 0.14);
+    @define-color dialog_bg_color #e6e8ed;
+    @define-color dialog_fg_color #181c20;
+    @define-color thumbnail_bg_color #e6e8ed;
+    @define-color thumbnail_fg_color #181c20;
 
     /* Material tokens */
-    @define-color inverse_on_surface #ffede5;
-    @define-color inverse_primary #ffb68a;
-    @define-color inverse_surface #392e28;
-    @define-color surface_container_highest #f1dfd6;
-    @define-color surface_container_high #f7e4db;
-    @define-color surface_container_low #fff1ea;
-    @define-color on_surface_variant #554338;
-    @define-color surface_variant #f9ddce;
-    @define-color outline #897366;
-    @define-color outline_variant #dcc1b3;
+    @define-color inverse_on_surface #eef1f6;
+    @define-color inverse_primary #90cdff;
+    @define-color inverse_surface #2d3135;
+    @define-color surface_container_highest #e0e2e8;
+    @define-color surface_container_high #e6e8ed;
+    @define-color surface_container_low #f1f4f9;
+    @define-color on_surface_variant #40484f;
+    @define-color surface_variant #dce3ed;
+    @define-color outline #707880;
+    @define-color outline_variant #bfc7d1;
 
     /* State layers */
-    @define-color inverse_on_surface_hover rgba(255, 237, 229, 0.08);
-    @define-color inverse_on_surface_active rgba(255, 237, 229, 0.18);
-    @define-color inverse_primary_hover rgba(255, 182, 138, 0.08);
-    @define-color inverse_primary_active rgba(255, 182, 138, 0.18);
+    @define-color inverse_on_surface_hover rgba(238, 241, 246, 0.08);
+    @define-color inverse_on_surface_active rgba(238, 241, 246, 0.18);
+    @define-color inverse_primary_hover rgba(144, 205, 255, 0.08);
+    @define-color inverse_primary_active rgba(144, 205, 255, 0.18);
 }
 
 @media (prefers-color-scheme: dark) {
     /* Accents */
-    @define-color accent_color #ffb68a;
-    @define-color accent_hover_color rgba(255, 182, 138, 0.08);
-    @define-color accent_vibrant_hover_color rgba(255, 182, 138, 0.18);
-    @define-color accent_active_color rgba(255, 182, 138, 0.1);
-    @define-color accent_vibrant_active_color rgba(255, 182, 138, 0.2);
-    @define-color accent_fg_color #522300;
-    @define-color accent_bg_color #ffb68a;
+    @define-color accent_color #90cdff;
+    @define-color accent_hover_color rgba(144, 205, 255, 0.08);
+    @define-color accent_vibrant_hover_color rgba(144, 205, 255, 0.18);
+    @define-color accent_active_color rgba(144, 205, 255, 0.1);
+    @define-color accent_vibrant_active_color rgba(144, 205, 255, 0.2);
+    @define-color accent_fg_color #003350;
+    @define-color accent_bg_color #90cdff;
     @define-color destructive_bg_color #93000a;
     @define-color destructive_fg_color #ffdad6;
     @define-color destructive_color #ffb4ab;
@@ -87,54 +87,54 @@
     @define-color success_color #B5CCBA;
 
     /* Base surfaces */
-    @define-color window_bg_color #1a110c;
-    @define-color window_fg_color #f1dfd6;
-    @define-color headerbar_bg_color #271e18;
-    @define-color headerbar_backdrop_color #271e18;
-    @define-color headerbar_fg_color #f1dfd6;
-    @define-color card_bg_color #271e18;
-    @define-color card_fg_color #f1dfd6;
-    @define-color sidebar_bg_color #1a110c;
-    @define-color sidebar_fg_color #f1dfd6;
-    @define-color sidebar_row_active_bg_color #673c20;
-    @define-color sidebar_row_active_fg_color #ffd8c3;
-    @define-color secondary_sidebar_bg_color #231a14;
-    @define-color secondary_sidebar_backdrop_color #231a14;
-    @define-color secondary_sidebar_fg_color #dcc1b3;
+    @define-color window_bg_color #101417;
+    @define-color window_fg_color #e0e2e8;
+    @define-color headerbar_bg_color #1c2024;
+    @define-color headerbar_backdrop_color #1c2024;
+    @define-color headerbar_fg_color #e0e2e8;
+    @define-color card_bg_color #1c2024;
+    @define-color card_fg_color #e0e2e8;
+    @define-color sidebar_bg_color #101417;
+    @define-color sidebar_fg_color #e0e2e8;
+    @define-color sidebar_row_active_bg_color #314c62;
+    @define-color sidebar_row_active_fg_color #cee7ff;
+    @define-color secondary_sidebar_bg_color #181c20;
+    @define-color secondary_sidebar_backdrop_color #181c20;
+    @define-color secondary_sidebar_fg_color #bfc7d1;
     @define-color sidebar_border_color @sidebar_bg_color;
     @define-color sidebar_backdrop_color @sidebar_bg_color;
-    @define-color view_bg_color #150c08;
-    @define-color view_fg_color #f1dfd6;
-    @define-color overview_bg_color #150c08;
-    @define-color overview_fg_color #f1dfd6;
+    @define-color view_bg_color #0b0f12;
+    @define-color view_fg_color #e0e2e8;
+    @define-color overview_bg_color #0b0f12;
+    @define-color overview_fg_color #e0e2e8;
 
     /* Popups */
-    @define-color popover_bg_color #3e322c;
-    @define-color popover_fg_color #f1dfd6;
-    @define-color popover_fg_hover_color rgba(241, 223, 214, 0.08);
-    @define-color popover_fg_active_color rgba(241, 223, 214, 0.14);
-    @define-color dialog_bg_color #322822;
-    @define-color dialog_fg_color #f1dfd6;
-    @define-color thumbnail_bg_color #322822;
-    @define-color thumbnail_fg_color #f1dfd6;
+    @define-color popover_bg_color #313539;
+    @define-color popover_fg_color #e0e2e8;
+    @define-color popover_fg_hover_color rgba(224, 226, 232, 0.08);
+    @define-color popover_fg_active_color rgba(224, 226, 232, 0.14);
+    @define-color dialog_bg_color #272a2e;
+    @define-color dialog_fg_color #e0e2e8;
+    @define-color thumbnail_bg_color #272a2e;
+    @define-color thumbnail_fg_color #e0e2e8;
 
     /* Material tokens */
-    @define-color inverse_on_surface #392e28;
-    @define-color inverse_primary #994700;
-    @define-color inverse_surface #f1dfd6;
-    @define-color surface_container_highest #3e322c;
-    @define-color surface_container_high #322822;
-    @define-color surface_container_low #231a14;
-    @define-color on_surface_variant #dcc1b3;
-    @define-color surface_variant #554338;
-    @define-color outline #a48c7f;
-    @define-color outline_variant #554338;
+    @define-color inverse_on_surface #2d3135;
+    @define-color inverse_primary #006496;
+    @define-color inverse_surface #e0e2e8;
+    @define-color surface_container_highest #313539;
+    @define-color surface_container_high #272a2e;
+    @define-color surface_container_low #181c20;
+    @define-color on_surface_variant #bfc7d1;
+    @define-color surface_variant #40484f;
+    @define-color outline #8a929a;
+    @define-color outline_variant #40484f;
 
     /* State layers */
-    @define-color inverse_on_surface_hover rgba(57, 46, 40, 0.08);
-    @define-color inverse_on_surface_active rgba(57, 46, 40, 0.18);
-    @define-color inverse_primary_hover rgba(153, 71, 0, 0.08);
-    @define-color inverse_primary_active rgba(153, 71, 0, 0.18);
+    @define-color inverse_on_surface_hover rgba(45, 49, 53, 0.08);
+    @define-color inverse_on_surface_active rgba(45, 49, 53, 0.18);
+    @define-color inverse_primary_hover rgba(0, 100, 150, 0.08);
+    @define-color inverse_primary_active rgba(0, 100, 150, 0.18);
 }
 
 /* ── Global ───────────────────────────────────────────────────────────────── */
