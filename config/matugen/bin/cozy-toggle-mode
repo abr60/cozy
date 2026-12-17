@@ -14,5 +14,9 @@ else
     NEW_MODE="light"
 fi
 
-"$SCRIPTS_DIR/cozy-set-mode" "$NEW_MODE" || exit $?
-notify-send -u low "Cozy" "Switched to ${NEW_MODE} mode" 2>/dev/null || true
+# COZY_MODE_TOGGLE tells matugenMagick to stay quiet: this script owns the
+# single notification for a mode-only change.
+COZY_MODE_TOGGLE=1 "$SCRIPTS_DIR/cozy-set-mode" "$NEW_MODE" || exit $?
+notify-send -u low \
+    -h string:x-canonical-private-synchronous:cozy_mode \
+    "Cozy" "Switched to ${NEW_MODE} mode" 2>/dev/null || true

@@ -18,14 +18,12 @@ else
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark
 fi
 
-if [[ "$MODE" == "light" ]]; then
-    echo "scheme-content" > "$SCHEME_FILE"
-else
-    echo "scheme-content" > "$SCHEME_FILE"
-fi
-
 CURRENT_WP="$(readlink -f "$STATE_DIR/current-wallpaper" 2>/dev/null || true)"
-SCHEME=$(cat "$SCHEME_FILE" 2>/dev/null || echo "scheme-content")
+
+# Preserve the palette chosen with `cozy-matugen-scheme`; changing mode or
+# wallpaper must not silently reset it. Repair an empty/unknown value instead.
+SCHEME=$(cat "$SCHEME_FILE" 2>/dev/null || true)
+[[ "$SCHEME" =~ ^scheme-[a-z-]+$ ]] || { SCHEME="scheme-content"; echo "$SCHEME" > "$SCHEME_FILE"; }
 SCRIPTS_DIR="$HOME/.config/matugen/bin"
 
 # in cozy-set-mode, after writing $MODE to state file:
