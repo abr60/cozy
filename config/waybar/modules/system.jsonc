@@ -25,8 +25,8 @@
   "menu": "on-click",
   "menu-file": "$HOME/.config/waybar/menu/temp.xml",
   "menu-actions": {
-    "fan_full": "bash -c 'echo \"level full-speed\" | sudo tee /proc/acpi/ibm/fan'",
-    "fan_auto": "sudo systemctl restart thinkfan"
+    "fan_full": "pkexec sh -c 'echo \"level full-speed\" > /proc/acpi/ibm/fan'",
+    "fan_auto": "pkexec systemctl restart thinkfan"
   }
 },
 
