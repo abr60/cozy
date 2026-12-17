@@ -26,7 +26,6 @@ intel-media-driver # [tag:intel]
 # --- Audio ---
 pavucontrol
 deepfilternet-ladspa  # DeepFilterNet denoised microphone (config/pipewire)
-swh-plugins           # LADSPA gate for the DeepFilter mic (config/pipewire)
 easyeffects       # [tag:easyeffects]
 lsp-plugins       # [tag:easyeffects]
 zam-plugins-lv2   # [tag:easyeffects]
