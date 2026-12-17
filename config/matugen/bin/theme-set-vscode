@@ -4,9 +4,14 @@
 SETTINGS="$HOME/.config/Code/User/settings.json"
 MODE="${1:-$(cat "$HOME/.local/state/Cozy/current-mode" 2>/dev/null || echo dark)}"
 
+# No VS Code → nothing to theme. Without this the script errors on every
+# mode change on machines that don't have it installed.
+command -v code >/dev/null 2>&1 || exit 0
+
 [[ "$MODE" == "light" ]] && THEME="Gruvbox Light Hard" || THEME="Gruvbox Dark Hard"
 
-# Create settings.json if missing
+# Create settings.json if missing (and its directory: fresh installs lack it)
+mkdir -p "$(dirname "$SETTINGS")"
 [[ -f "$SETTINGS" ]] || printf '{\n}\n' > "$SETTINGS"
 
 # Insert key if missing
