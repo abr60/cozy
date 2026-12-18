@@ -24,10 +24,11 @@
   },
 
   "custom/weather": {
-    "format": "{}°",
-    "exec": "wttrbar --nerd --location chittagong",
+    "format": "{}",
+    "exec": "~/.config/waybar/assets/scripts/weather-temp",
     "return-type": "json",
-    "interval": 60,
+    "interval": 300,
+    "on-click": "~/.config/waybar/assets/scripts/weather-temp advice",
     "tooltip": false
   },
 

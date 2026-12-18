@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cozy Keyboard Idle — turn off keyboard backlight after 30 seconds of inactivity.
+"""Cozy Keyboard Idle — turn off keyboard backlight after inactivity at night.
 
 Listens to /dev/input/event* keyboards. Only EV_KEY keyboard-range keycodes
 count as activity, so pointer motion does not reset the timer.
@@ -9,9 +9,12 @@ State file (one file): $XDG_RUNTIME_DIR/cozy-keyboard-backlight.state
   reason=auto|lock|manual|restored
 
 Rules:
-- Auto-off after 30s without typing.
-- Restore on next key press only when reason==auto, not locked, and (AC or >30%).
-- Manual off / lock off stays off (except system-wake handles lock restore).
+- Auto-off after idle timeout (default 30s, COZY_KEYBOARD_IDLE_TIMEOUT) only at
+  night (17:30-08:00 local time). Daytime keeps the backlight on.
+- Restore on next key press whenever off (any battery/power, any off reason
+  including manual, and also while locked for credential entry).
+- Auto-off also applies while locked; lock/suspend state is still coordinated
+  via the state file.
 - Never save level 0 over a good saved level.
 """
 
@@ -27,7 +30,19 @@ import sys
 import time
 from pathlib import Path
 
-IDLE_TIMEOUT = 30
+def _read_idle_timeout():
+    raw = os.environ.get("COZY_KEYBOARD_IDLE_TIMEOUT", "30").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return 30
+    return value if value > 0 else 30
+
+
+IDLE_TIMEOUT = _read_idle_timeout()
+NIGHT_START_HOUR = 17
+NIGHT_START_MINUTE = 30
+NIGHT_END_HOUR = 8
 KEYBOARD_MAX_KEYCODE = 0x110  # < 272 = keyboard keys
 INPUT_EVENT = struct.Struct("@llHHi")  # 24 bytes on x86_64
 INPUT_EVENT_SIZE = INPUT_EVENT.size
@@ -121,44 +136,19 @@ def is_locked():
     ).returncode == 0
 
 
-def on_ac_power():
-    for ps in sorted(POWER_SUPPLY.glob("*")):
-        try:
-            kind = (ps / "type").read_text().strip()
-        except OSError:
-            continue
-        if kind not in ("Mains", "USB"):
-            continue
-        try:
-            if (ps / "scope").read_text().strip() == "Device":
-                continue
-        except OSError:
-            pass
-        try:
-            if (ps / "online").read_text().strip() == "1":
-                return True
-        except OSError:
-            continue
-    return False
+def is_night(now=None):
+    """Night window: 17:30:00 local time through 07:59:59 (before 08:00)."""
+    lt = time.localtime(now)
+    minutes = lt.tm_hour * 60 + lt.tm_min
+    start = NIGHT_START_HOUR * 60 + NIGHT_START_MINUTE
+    end = NIGHT_END_HOUR * 60
+    return minutes >= start or minutes < end
 
 
-def battery_percent():
-    for bat in sorted(POWER_SUPPLY.glob("BAT*")):
-        cap = read_sysfs_int(bat / "capacity")
-        if cap is not None:
-            return cap
-    return None
-
-
-def allow_auto_restore(backlight):
-    # Only restore when the daemon itself auto-turned the light off.
-    # (caller checks reason==auto). Also avoid fighting lock/suspend.
-    if is_locked():
-        return False
-    if on_ac_power():
-        return True
-    pct = battery_percent()
-    return pct is None or pct > 30
+def allow_auto_restore():
+    # Any off state is restorable by a keypress, including at the lock screen.
+    # Battery/power profile/percentage and lock state do not block it.
+    return True
 
 
 def has_keyboard_keys(fd):
@@ -261,10 +251,10 @@ def main():
     while running:
         # Block until an input event or the next deadline.
         # Never use timeout=0: when idle already elapsed (light off, or on but
-        # locked) a zero timeout would busy-spin.
+        # locked/daytime) a zero timeout would busy-spin.
         now = time.monotonic()
         remaining = IDLE_TIMEOUT - (now - last_activity)
-        if level > 0 and remaining > 0:
+        if level > 0 and is_night() and remaining > 0:
             timeout = min(remaining, 1.0)
         else:
             timeout = 1.0
@@ -281,7 +271,11 @@ def main():
                 saved, reason = read_state()
                 current = get_level(backlight)
                 current = 0 if current is None else max(0, int(current))
-                if current == 0 and reason == "auto" and allow_auto_restore(backlight):
+                if (
+                    current == 0
+                    and reason in ("auto", "manual", "restored", "lock")
+                    and allow_auto_restore()
+                ):
                     if isinstance(saved, int) and saved > 0 and set_level(backlight, saved):
                         write_state(saved, "manual")
                         level = read_sysfs_int(os.path.join(backlight, "brightness")) or saved
@@ -317,7 +311,11 @@ def main():
                         write_state(saved, "manual")
                 level = current
 
-        if (time.monotonic() - last_activity) >= IDLE_TIMEOUT and level > 0 and not is_locked():
+        if (
+            is_night()
+            and (time.monotonic() - last_activity) >= IDLE_TIMEOUT
+            and level > 0
+        ):
             saved, _reason = read_state()
             if not isinstance(saved, int) or saved < 1:
                 saved = level

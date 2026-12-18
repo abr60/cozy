@@ -6,7 +6,7 @@
 
   "group/left-2": {
     "orientation": "inherit",
-    "modules": ["custom/weather", "custom/updatespacman", "custom/timer","custom/mako", "custom/hdd", "custom/screenrecording-indicator", "custom/voxtype", "tray"]
+    "modules": ["custom/updatespacman", "custom/timer","custom/mako", "custom/hdd", "custom/screenrecording-indicator", "custom/weather", "custom/voxtype", "tray"]
   },
 
   "group/right-1": {

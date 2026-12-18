@@ -1,0 +1,310 @@
+#!/bin/bash
+
+# Minimal Waybar temperature with a cached, friendly weather advisory on click.
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/Cozy"
+weather_file="$state_dir/weather_data.json"
+aqi_file="$state_dir/weather_aqi.json"
+advice_file="$state_dir/weather_advice.txt"
+status_file="$state_dir/weather_status.json"
+
+is_int() { [[ $1 =~ ^-?[0-9]+$ ]]; }
+is_number() { [[ $1 =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; }
+
+in_list() {
+  local needle=$1 item
+  shift
+  for item in "$@"; do
+    [[ $item == "$needle" ]] && return 0
+  done
+  return 1
+}
+
+wintry_or_storm() {
+  in_list "$code" 179 227 230 323 326 368 329 332 335 338 371 \
+    182 185 281 284 311 314 317 320 350 362 365 374 377 \
+    200 386 389 392 395
+}
+
+# Left-click: read the cached advice only, never hit the network.
+if [[ ${1:-} == advice ]]; then
+  if [[ ! -f $advice_file ]]; then
+    notify-send -u low "Weather advice" "Weather data is not available yet."
+    exit 0
+  fi
+  mapfile -t lines < "$advice_file"
+  title=${lines[0]:-Weather advice}
+  body=${lines[1]:-}
+  fetched=$(stat -c %Y "$advice_file" 2>/dev/null || printf '0')
+  if (( $(date +%s) - fetched > 900 )); then
+    title+=" (cached)"
+  fi
+  notify-send -u low "$title" "$body"
+  exit 0
+fi
+
+# Refresh: fetch once, parse everything, compose and cache the advisory.
+weather=$(curl -fsS --max-time 8 'https://wttr.in?format=j1' 2>/dev/null)
+if [[ -z $weather ]]; then
+  printf '{"text":"—","class":"unavailable"}\n'
+  exit 0
+fi
+
+mkdir -p "$state_dir"
+printf '%s\n' "$weather" > "$weather_file"
+
+read -r code temp feels humidity wind uv visibility precip lat lon desc <<< "$(
+  jq -r '[
+    (.current_condition[0].weatherCode // ""),
+    (.current_condition[0].temp_C // ""),
+    (.current_condition[0].FeelsLikeC // .current_condition[0].temp_C // ""),
+    (.current_condition[0].humidity // ""),
+    (.current_condition[0].windspeedKmph // ""),
+    (.current_condition[0].uvIndex // ""),
+    (.current_condition[0].visibility // ""),
+    (.current_condition[0].precipMM // ""),
+    (.nearest_area[0].latitude // ""),
+    (.nearest_area[0].longitude // ""),
+    (.current_condition[0].weatherDesc[0].value // "")
+  ] | @tsv' <<< "$weather"
+)"
+
+if ! is_int "$temp"; then
+  printf '{"text":"—","class":"unavailable"}\n'
+  exit 0
+fi
+
+# Feels-like wins when it differs from the actual temperature by 3°C or more.
+effective=$temp
+if is_int "$feels"; then
+  diff=$(( feels - temp ))
+  (( diff < 0 )) && diff=$(( -diff ))
+  (( diff >= 3 )) && effective=$feels
+fi
+
+precip_int=0
+if is_number "$precip"; then
+  precip_int=$(printf '%.0f' "$precip")
+fi
+
+hour=$(date +%H)
+slot=$(( 10#$hour / 3 * 300 ))
+chance=$(jq -r --argjson slot "$slot" '.weather[0].hourly[] | select((.time | tonumber) == $slot) | .chanceofrain // empty' <<< "$weather" | head -1)
+
+# Optional air quality: fail silent, never treat missing data as zero.
+aqi=""
+if is_number "$lat" && is_number "$lon"; then
+  aqi_json=$(curl -fsS --max-time 8 "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=$lat&longitude=$lon&current=us_aqi" 2>/dev/null)
+  if [[ -n $aqi_json ]]; then
+    printf '%s\n' "$aqi_json" > "$aqi_file"
+    aqi=$(jq -r '.current.us_aqi // empty' <<< "$aqi_json")
+  elif [[ -f $aqi_file ]] && (( $(date +%s) - $(stat -c %Y "$aqi_file" 2>/dev/null || printf '0') < 3600 )); then
+    aqi=$(jq -r '.current.us_aqi // empty' "$aqi_file" 2>/dev/null)
+  fi
+fi
+
+primary=""
+primary_flags=""
+set_primary() {
+  [[ -n $primary ]] && return 0
+  primary=$1
+  primary_flags=$2
+}
+
+# P0/P1: severe conditions and proxies (no official alert feed is available).
+if in_list "$code" 200 386 389 392 395; then
+  set_primary "Thunderstorms nearby — find shelter and avoid open spaces." "shelter storm"
+elif is_int "$wind" && (( wind >= 50 )); then
+  set_primary "Dangerous winds — stay sheltered and skip unnecessary trips." "shelter"
+elif (( precip_int >= 10 )); then
+  set_primary "Heavy rain — avoid flooded roads and unnecessary travel." "shelter rain"
+elif is_int "$visibility" && (( visibility <= 1 )); then
+  set_primary "Very poor visibility — take extra care or stay put." "poorvis shelter"
+fi
+
+if [[ -z $primary ]]; then
+  if (( effective >= 35 )); then
+    set_primary "Very hot — ease off strenuous activity and take cool breaks." "hydration"
+  elif (( effective <= 0 )); then
+    set_primary "Freezing out — bundle up and watch for icy surfaces." "warm"
+  fi
+fi
+
+if [[ -z $primary ]] && is_int "$aqi" && (( aqi >= 151 )); then
+  set_primary "Unhealthy air — limit exertion and consider a respirator." "health"
+fi
+if [[ -z $primary ]] && is_int "$uv" && (( uv >= 8 )); then
+  set_primary "Very high UV — protect skin and limit peak-hour sun." "sun"
+fi
+if [[ -z $primary ]] && { in_list "$code" 299 302 305 308 356 359 || (( precip_int >= 5 )); }; then
+  set_primary "Heavy rain — watch for waterlogging and poor visibility." "rain poorvis"
+fi
+if [[ -z $primary ]]; then
+  if (( effective >= 30 )); then
+    set_primary "Quite hot — hydrate, seek shade and limit direct sun." "hydration sun"
+  elif (( effective <= 5 )); then
+    set_primary "Bitterly cold — warm layers, gloves and covered ears." "warm"
+  fi
+fi
+if [[ -z $primary ]] && is_int "$aqi" && (( aqi >= 101 )); then
+  set_primary "Air is unhealthy for sensitive groups — ease up on long exertion." "health"
+fi
+if [[ -z $primary ]] && is_int "$humidity" && (( humidity >= 90 )); then
+  set_primary "Extremely humid — take breaks and avoid strenuous activity." "hydration"
+fi
+
+if [[ -z $primary ]]; then
+  if in_list "$code" 176 263 266 293 296 353; then
+    set_primary "Rain around — an umbrella and wet-road shoes will help." "umbrella rain"
+  elif in_list "$code" 143 248 260; then
+    set_primary "Foggy — low visibility, wear something visible." "poorvis"
+  elif [[ $code == 149 ]]; then
+    set_primary "Smoky haze — mask up and keep exertion light." "health"
+  elif in_list "$code" 179 227 230 323 326 368 329 332 335 338 371; then
+    set_primary "Snowy — bundle up and watch for slippery surfaces." "warm"
+  elif in_list "$code" 182 185 281 284 311 314 317 320 350 362 365 374 377; then
+    set_primary "Mixed precipitation — warm layers and careful footing." "warm"
+  fi
+fi
+
+if [[ -z $primary ]]; then
+  if (( effective >= 26 )); then
+    set_primary "Getting warm — breathable clothes and water help." "hydration"
+  elif (( effective >= 21 )); then
+    set_primary "Comfortable today — lightweight clothing works well outdoors." "outdoor"
+  elif (( effective >= 16 )); then
+    set_primary "Lovely out there — a light layer may help later." ""
+  elif (( effective >= 11 )); then
+    set_primary "A little cool — a light jacket should keep you comfortable." "warm"
+  elif (( effective >= 6 )); then
+    set_primary "Chilly out — grab a warm jacket before heading out." "warm"
+  else
+    set_primary "Cold — warm layers, hat and gloves are wise." "warm"
+  fi
+fi
+
+used_flags=" "
+for flag in $primary_flags; do
+  used_flags+="$flag "
+done
+
+supplement1=""
+supplement2=""
+supplement_count=0
+
+add_supplement() {
+  local text=$1 flags=$2 flag
+  (( supplement_count >= 2 )) && return 0
+  for flag in $flags; do
+    [[ $used_flags == *" $flag "* ]] && return 0
+  done
+  if [[ $flags == *umbrella* || $flags == *rain* ]] && [[ $used_flags == *" storm "* || $used_flags == *" shelter "* ]]; then
+    return 0
+  fi
+  if [[ $flags == *sun* || $flags == *outdoor* ]] && [[ $used_flags == *" shelter "* || $used_flags == *" health "* || $used_flags == *" poorvis "* || $used_flags == *" rain "* || $used_flags == *" storm "* ]]; then
+    return 0
+  fi
+  if [[ $flags == *outdoor* ]] && { (( effective <= 10 )) || wintry_or_storm; }; then
+    return 0
+  fi
+  if (( supplement_count == 0 )); then
+    supplement1=$text
+  else
+    supplement2=$text
+  fi
+  (( supplement_count++ ))
+  for flag in $flags; do
+    used_flags+="$flag "
+  done
+}
+
+# Supplements are added in priority order; only two survive.
+if is_int "$chance" && ! wintry_or_storm; then
+  if (( chance >= 81 )); then
+    add_supplement "Rain highly likely — umbrella and wet-road care needed." "umbrella rain"
+  elif (( chance >= 61 )); then
+    add_supplement "Rain quite likely — grab an umbrella before heading out." "umbrella rain"
+  elif (( chance >= 41 )); then
+    add_supplement "Rain possible — a compact umbrella is a smart carry." "umbrella rain"
+  elif (( chance >= 21 )); then
+    add_supplement "Small rain chance — keep an eye on the sky." "rain"
+  fi
+fi
+if (( precip_int >= 1 )) && ! wintry_or_storm; then
+  add_supplement "Rain is falling — umbrella and wet-road care help." "umbrella rain"
+fi
+
+if is_int "$humidity" && (( effective >= 15 )); then
+  if (( humidity >= 80 )); then
+    add_supplement "Quite humid — expect discomfort if walking or exercising." "hydration"
+  elif (( humidity >= 70 )); then
+    add_supplement "Getting muggy — drink water and choose breathable clothes." "hydration"
+  elif (( humidity <= 29 )); then
+    add_supplement "The air is dry — sip water and moisturize if needed." "hydration"
+  elif (( humidity >= 50 )); then
+    add_supplement "Slightly humid — breathable clothing keeps things comfortable." ""
+  fi
+fi
+
+if is_int "$wind"; then
+  if (( wind >= 35 )); then
+    add_supplement "Strong winds — avoid exposed spots and watch near trees." "shelter"
+  elif (( wind >= 25 )); then
+    add_supplement "Quite breezy — secure belongings and watch when cycling." ""
+  elif (( wind >= 15 )); then
+    add_supplement "A pleasant breeze — loose items may need securing." ""
+  fi
+fi
+
+if is_int "$uv"; then
+  if (( uv >= 11 )); then
+    add_supplement "Extreme UV — avoid long sun exposure and use strong protection." "sun"
+  elif (( uv >= 6 )); then
+    add_supplement "High UV — sunscreen, hat and midday shade, please." "sun"
+  elif (( uv >= 3 )); then
+    add_supplement "Moderate UV — sunscreen, sunglasses and shade are wise." "sun"
+  fi
+fi
+
+if is_int "$aqi"; then
+  if (( aqi >= 301 )); then
+    add_supplement "Hazardous air — stay indoors and follow local health guidance." "shelter health"
+  elif (( aqi >= 201 )); then
+    add_supplement "Very unhealthy air — skip outdoor exercise and close windows." "health"
+  elif (( aqi >= 151 )); then
+    add_supplement "Unhealthy air — limit exertion and consider a respirator." "health"
+  elif (( aqi >= 101 )); then
+    add_supplement "Air is unhealthy for sensitive groups — ease up on long exertion." "health"
+  elif (( aqi >= 51 )); then
+    add_supplement "Air quality acceptable — sensitive folks may notice it." "health"
+  elif (( aqi <= 50 )); then
+    add_supplement "Air quality is good — enjoy time outdoors." "outdoor"
+  fi
+fi
+
+if in_list "$code" 113; then
+  add_supplement "Clear skies — lovely for a walk, don't forget sunscreen." "sun outdoor"
+elif in_list "$code" 116; then
+  add_supplement "Sunny spells and clouds — generally pleasant out there." "outdoor"
+elif in_list "$code" 119 122; then
+  add_supplement "Overcast skies — sunglasses can stay home." ""
+elif [[ $code == 149 ]]; then
+  add_supplement "Hazy — check air quality before extended time outdoors." "health poorvis"
+elif in_list "$code" 143 248 260; then
+  add_supplement "Fog may limit visibility — make yourself visible." "poorvis"
+fi
+
+body=$primary
+[[ -n $supplement1 ]] && body+=" $supplement1"
+[[ -n $supplement2 ]] && body+=" $supplement2"
+
+words=$(wc -w <<< "$body")
+if (( words < 16 )); then
+  body+=" Stay aware of conditions as you go."
+fi
+
+title="${temp}°"
+[[ -n $desc ]] && title+=" · $desc"
+
+printf '%s\n%s\n' "$title" "$body" > "$advice_file"
+printf '{"fetched_at":%s}\n' "$(date +%s)" > "$status_file"
+printf '{"text":"%s°"}\n' "$temp"

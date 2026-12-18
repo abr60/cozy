@@ -43,14 +43,8 @@ kbd_restore_after_lock() {
   [[ $saved =~ ^[0-9]+$ ]] || saved=1
   ((saved > 0)) || saved=1
 
-  # Do not restore at 30% or lower on battery.
-  if ! on_ac_power; then
-    pct=$(battery_percent 2>/dev/null || true)
-    if [[ $pct =~ ^[0-9]+$ ]] && ((pct <= 30)); then
-      printf 'saved=%s\nreason=auto\n' "$saved" > "$state_file"
-      return 0
-    fi
-  fi
+  # Keypress/auto-off policy is battery-agnostic; lock/suspend restore is too.
+  # (Reason-based coordination is preserved: only reason=lock is restored here.)
 
   local leds_dir="${COZY_LEDS_DIR:-/sys/class/leds}"
   for candidate in "$leds_dir"/*kbd_backlight*; do
