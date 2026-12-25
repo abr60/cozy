@@ -19,3 +19,9 @@ hl.config({
 
 -- Scroll sensitivity per terminal.
 a.window("(foot)", { scroll_touchpad = 0.2 })
+
+-- Disable the built-in touchpad for now (external mouse in use).
+hl.device({
+  name = "synps/2-synaptics-touchpad",
+  enabled = true,
+})

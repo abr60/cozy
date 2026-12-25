@@ -1,9 +1,9 @@
-background-color=#1c2024ff
-text-color=#e0e2e8ff
+background-color=#251e19ff
+text-color=#eee0d7ff
 # Changed from 00 to cc for a subtle, visible outline
-border-color=#8a929acc
-progress-color=over #90cdffcc
+border-color=#a08d7fcc
+progress-color=over #ffb876cc
 
 [urgency=high]
-background-color=#1c2024ff
+background-color=#251e19ff
 border-color=#ffb4abff

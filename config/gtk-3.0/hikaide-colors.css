@@ -4,25 +4,25 @@
 */
 
 /* Base / surface */
-@define-color haku_base #101417;
-@define-color haku_sidebar #181c20;
-@define-color haku_surface #101417;
-@define-color haku_hover alpha(#e0e2e8, 0.15);
-@define-color haku_active alpha(#e0e2e8, 0.25);
-@define-color haku_selection #90cdff;
-@define-color haku_selection_backdrop alpha(#90cdff, 0.12);
+@define-color haku_base #18120d;
+@define-color haku_sidebar #211a15;
+@define-color haku_surface #18120d;
+@define-color haku_hover alpha(#eee0d7, 0.15);
+@define-color haku_active alpha(#eee0d7, 0.25);
+@define-color haku_selection #ffb876;
+@define-color haku_selection_backdrop alpha(#ffb876, 0.12);
 
 /* Text / foreground */
-@define-color haku_fg #e0e2e8;
-@define-color haku_secondary #bfc7d1;
-@define-color haku_disabled #e0e2e8;
-@define-color haku_focus #272a2e;
+@define-color haku_fg #eee0d7;
+@define-color haku_secondary #d7c3b3;
+@define-color haku_disabled #eee0d7;
+@define-color haku_focus #302923;
 
 /* Interaction states */
-@define-color haku_hover #0b0f12;
-@define-color haku_view_hover alpha(#0b0f12, 0.07);
-@define-color haku_view_selected alpha(#90cdff, 0.11);
-@define-color haku_view_backdrop alpha(#181c20, 0.08);
+@define-color haku_hover #130d08;
+@define-color haku_view_hover alpha(#130d08, 0.07);
+@define-color haku_view_selected alpha(#ffb876, 0.11);
+@define-color haku_view_backdrop alpha(#211a15, 0.08);
 
 /* Reserved (never decorative) */
 @define-color error_color #e09b9b;

@@ -39,3 +39,12 @@ hl.config({
     },
   },
 })
+
+-- --- Cursor ---
+-- Intel iGPU: hardware cursors can glitch/flicker/corrupt on this hardware.
+-- Disable hardware cursors (the wlroots env var in envs.lua is legacy for Hyprland 0.57).
+hl.config({
+  cursor = {
+    no_hardware_cursors = true,
+  },
+})

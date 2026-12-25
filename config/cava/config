@@ -18,9 +18,9 @@ channels = stereo
 
 [color]
 gradient = 1
-gradient_color_1 = '#4497d2'
-gradient_color_2 = '#90cdff'
-gradient_color_3 = '#000000'
+gradient_color_1 = '#844a03'
+gradient_color_2 = '#ffb876'
+gradient_color_3 = '#ffffff'
 
 [smoothing]
 monstercat = 1

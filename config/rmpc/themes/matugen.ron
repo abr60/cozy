@@ -8,62 +8,62 @@
     browser_column_widths: [20, 38, 42],
     background_color: None,
     modal_backdrop: true,
-    text_color: Some("#aecae4"),
+    text_color: Some("#e9be9a"),
     header_background_color: None,
     modal_background_color: None,
-    preview_label_style: (fg: "#90cdff"),
-    preview_metadata_group_style: (fg: "#ebb2ff", modifiers: "Bold"),
+    preview_label_style: (fg: "#ffb876"),
+    preview_metadata_group_style: (fg: "#c2ce6f", modifiers: "Bold"),
     song_table_album_separator: None,
     show_song_table_header: true,
     tab_bar: (
-        active_style: (fg: "#163348", bg: "#aecae4", modifiers: "Bold"),
-        inactive_style: (fg: "#aecae4"),
+        active_style: (fg: "#452b11", bg: "#e9be9a", modifiers: "Bold"),
+        inactive_style: (fg: "#e9be9a"),
     ),
-    highlighted_item_style: (fg: "#aecae4", modifiers: "Bold"),
-    current_item_style: (fg: "#aecae4", bg: "#006496", modifiers: "Bold"),
-    borders_style: (fg: "#aecae4", modifiers: "Bold"),
-    highlight_border_style: (fg: "#aecae4"),
+    highlighted_item_style: (fg: "#e9be9a", modifiers: "Bold"),
+    current_item_style: (fg: "#e9be9a", bg: "#8b500a", modifiers: "Bold"),
+    borders_style: (fg: "#e9be9a", modifiers: "Bold"),
+    highlight_border_style: (fg: "#e9be9a"),
     symbols: (song: "󰝚 ", dir: "󱍙 ", playlist: "󰲸 ", marker: "* ", ellipsis: "...",
-        song_style: (fg: "#90cdff"), song_highlighted_style: None, song_current_style: (fg: "#163348"),
-        dir_style: (fg: "#90cdff"), dir_highlighted_style: None, dir_current_style: (fg: "#163348"),
-        playlist_style: (fg: "#90cdff"), playlist_highlighted_style: None, playlist_current_style: (fg: "#163348"),
-        marker_style: (fg: "#ebb2ff"), marker_highlighted_style: (fg: "#ebb2ff"), marker_current_style: (fg: "#163348"),
+        song_style: (fg: "#ffb876"), song_highlighted_style: None, song_current_style: (fg: "#452b11"),
+        dir_style: (fg: "#ffb876"), dir_highlighted_style: None, dir_current_style: (fg: "#452b11"),
+        playlist_style: (fg: "#ffb876"), playlist_highlighted_style: None, playlist_current_style: (fg: "#452b11"),
+        marker_style: (fg: "#c2ce6f"), marker_highlighted_style: (fg: "#c2ce6f"), marker_current_style: (fg: "#452b11"),
     ),
     progress_bar: (
         symbols: ["=", "=", "=", "=", "=" ],
-        track_style: (fg: "#163348"),
-        elapsed_style: (fg: "#aecae4"),
-        thumb_style: (fg: "#aecae4"),
+        track_style: (fg: "#452b11"),
+        elapsed_style: (fg: "#e9be9a"),
+        thumb_style: (fg: "#e9be9a"),
         use_track_when_empty: false,
     ),
     scrollbar: (
         symbols: ["┋", "█", "󰄿", "󰄼"],
-        track_style: (fg: "#163348"),
-        ends_style: (fg: "#90cdff"),
-        thumb_style: (fg: "#90cdff"),
+        track_style: (fg: "#452b11"),
+        ends_style: (fg: "#ffb876"),
+        thumb_style: (fg: "#ffb876"),
     ),
     song_table_format: [
         (
             prop: (kind: Group([
                 (kind: Text(" ")),
-                (kind: Property(Title), style: (fg: "#90cdff"),
-                    default: (kind: Property(Filename), style: (fg: "#90cdff"),
-                        default: (kind: Text("Unknown Title"), style: (fg: "#aecae4")))),
+                (kind: Property(Title), style: (fg: "#ffb876"),
+                    default: (kind: Property(Filename), style: (fg: "#ffb876"),
+                        default: (kind: Text("Unknown Title"), style: (fg: "#e9be9a")))),
             ])),
             width: "92%",
             label_prop: (kind: Group([
                 (kind: Text("Title "), style: (modifiers: "Bold")),
-                (kind: Text(""), style: (fg: "#aecae4"))
+                (kind: Text(""), style: (fg: "#e9be9a"))
             ]))
         ),
         (
-            prop: (kind: Property(Duration), style: (fg: "#90cdff"),
+            prop: (kind: Property(Duration), style: (fg: "#ffb876"),
                 default: (kind: Text("-"))),
             width: "8%",
             alignment: Right,
             label_prop: (kind: Group([
                 (kind: Text("Length "), style: (modifiers: "Bold")),
-                (kind: Text(" "), style: (fg: "#aecae4"))
+                (kind: Text(" "), style: (fg: "#e9be9a"))
             ]))
         ),
     ],
@@ -131,20 +131,20 @@
                 ),
                 (size: "5", borders: "ALL", border_symbols: Library("rounded_collapsed_top"),
                   border_title: [
-                            (kind: Text("─"), style: (fg: "#aecae4")),
+                            (kind: Text("─"), style: (fg: "#e9be9a")),
                         (kind: Transform(Replace(content: (kind: Sticker("rating")), replacements: [
-                            (match:  "1", replace: (kind: Group([(kind: Text("["), style: (fg: "#aecae4")), (kind: Text(" "),         style: (fg: "#aecae4")), (kind: Text("    ")), (kind: Text("]"), style: (fg: "#aecae4"))]))),
-                            (match:  "2", replace: (kind: Group([(kind: Text("["), style: (fg: "#aecae4")), (kind: Text(" "),         style: (fg: "#aecae4")), (kind: Text("    ")), (kind: Text("]"), style: (fg: "#aecae4"))]))),
-                            (match:  "3", replace: (kind: Group([(kind: Text("["), style: (fg: "#aecae4")), (kind: Text("  "),       style: (fg: "#aecae4")), (kind: Text("   ")), (kind: Text("]"), style: (fg: "#aecae4"))]))),
-                            (match:  "4", replace: (kind: Group([(kind: Text("["), style: (fg: "#aecae4")), (kind: Text("  "),       style: (fg: "#aecae4")), (kind: Text("   ")), (kind: Text("]"), style: (fg: "#aecae4"))]))),
-                            (match:  "5", replace: (kind: Group([(kind: Text("["), style: (fg: "#aecae4")), (kind: Text("   "),     style: (fg: "#aecae4")), (kind: Text("  ")), (kind: Text("]"), style: (fg: "#aecae4"))]))),
-                            (match:  "6", replace: (kind: Group([(kind: Text("["), style: (fg: "#aecae4")), (kind: Text("   "),     style: (fg: "#aecae4")), (kind: Text("  ")), (kind: Text("]"), style: (fg: "#aecae4"))]))),
-                            (match:  "7", replace: (kind: Group([(kind: Text("["), style: (fg: "#aecae4")), (kind: Text("    "),   style: (fg: "#aecae4")), (kind: Text(" ")), (kind: Text("]"), style: (fg: "#aecae4"))]))),
-                            (match:  "8", replace: (kind: Group([(kind: Text("["), style: (fg: "#aecae4")), (kind: Text("    "),   style: (fg: "#aecae4")), (kind: Text(" ")), (kind: Text("]"), style: (fg: "#aecae4"))]))),
-                            (match:  "9", replace: (kind: Group([(kind: Text("["), style: (fg: "#aecae4")), (kind: Text("     "), style: (fg: "#aecae4")), (kind: Text("]"), style: (fg: "#aecae4"))]))),
-                            (match: "10", replace: (kind: Group([(kind: Text("["), style: (fg: "#aecae4")), (kind: Text("     "), style: (fg: "#aecae4")), (kind: Text("]"), style: (fg: "#aecae4"))]))),
-                        ])), default: (kind: Text("─"),style: (fg: "#aecae4"))),
-                            (kind: Text("─"), style: (fg: "#aecae4")),
+                            (match:  "1", replace: (kind: Group([(kind: Text("["), style: (fg: "#e9be9a")), (kind: Text(" "),         style: (fg: "#e9be9a")), (kind: Text("    ")), (kind: Text("]"), style: (fg: "#e9be9a"))]))),
+                            (match:  "2", replace: (kind: Group([(kind: Text("["), style: (fg: "#e9be9a")), (kind: Text(" "),         style: (fg: "#e9be9a")), (kind: Text("    ")), (kind: Text("]"), style: (fg: "#e9be9a"))]))),
+                            (match:  "3", replace: (kind: Group([(kind: Text("["), style: (fg: "#e9be9a")), (kind: Text("  "),       style: (fg: "#e9be9a")), (kind: Text("   ")), (kind: Text("]"), style: (fg: "#e9be9a"))]))),
+                            (match:  "4", replace: (kind: Group([(kind: Text("["), style: (fg: "#e9be9a")), (kind: Text("  "),       style: (fg: "#e9be9a")), (kind: Text("   ")), (kind: Text("]"), style: (fg: "#e9be9a"))]))),
+                            (match:  "5", replace: (kind: Group([(kind: Text("["), style: (fg: "#e9be9a")), (kind: Text("   "),     style: (fg: "#e9be9a")), (kind: Text("  ")), (kind: Text("]"), style: (fg: "#e9be9a"))]))),
+                            (match:  "6", replace: (kind: Group([(kind: Text("["), style: (fg: "#e9be9a")), (kind: Text("   "),     style: (fg: "#e9be9a")), (kind: Text("  ")), (kind: Text("]"), style: (fg: "#e9be9a"))]))),
+                            (match:  "7", replace: (kind: Group([(kind: Text("["), style: (fg: "#e9be9a")), (kind: Text("    "),   style: (fg: "#e9be9a")), (kind: Text(" ")), (kind: Text("]"), style: (fg: "#e9be9a"))]))),
+                            (match:  "8", replace: (kind: Group([(kind: Text("["), style: (fg: "#e9be9a")), (kind: Text("    "),   style: (fg: "#e9be9a")), (kind: Text(" ")), (kind: Text("]"), style: (fg: "#e9be9a"))]))),
+                            (match:  "9", replace: (kind: Group([(kind: Text("["), style: (fg: "#e9be9a")), (kind: Text("     "), style: (fg: "#e9be9a")), (kind: Text("]"), style: (fg: "#e9be9a"))]))),
+                            (match: "10", replace: (kind: Group([(kind: Text("["), style: (fg: "#e9be9a")), (kind: Text("     "), style: (fg: "#e9be9a")), (kind: Text("]"), style: (fg: "#e9be9a"))]))),
+                        ])), default: (kind: Text("─"),style: (fg: "#e9be9a"))),
+                            (kind: Text("─"), style: (fg: "#e9be9a")),
                   ],
                   border_title_position: Bottom,
                   border_title_alignment: Right,
@@ -160,10 +160,10 @@
             direction: Vertical, panes: [
               (size: "3", borders: "ALL", border_symbols: Rounded ,
                   border_title: [
-                         (kind: Property(Status(Elapsed)),style: (fg: "#aecae4")),
+                         (kind: Property(Status(Elapsed)),style: (fg: "#e9be9a")),
                          (kind: Property(Status(StateV2(playing_label: "─󱦟─", paused_label: "  ", stopped_label: "  "))),
                              style: (modifiers: "Bold")),
-                         (kind: Property(Status(Duration)),style: (fg: "#aecae4")),
+                         (kind: Property(Status(Duration)),style: (fg: "#e9be9a")),
                       ],
                   border_title_position: Top,
                   border_title_alignment: Center,
@@ -177,24 +177,24 @@
              (size: "100%", pane: Pane(Property(content: [
                              (kind: Text(" "), style: (modifiers: "Bold")),
                              (kind: Property(Status(StateV2(playing_label: "", paused_label: "", stopped_label: ""))),
-                                 style: (fg: "#aecae4")),
+                                 style: (fg: "#e9be9a")),
                              (kind: Text("  "), style: (modifiers: "Bold")),
-                             (kind: Property(Song(FileExtension)), style: (fg: "#aecae4")),
+                             (kind: Property(Song(FileExtension)), style: (fg: "#e9be9a")),
                              (kind: Text(" ")),
                              (kind: Property(Widget(ScanStatus)), style: (modifiers: "Bold")),
                              (kind: Text(" ")),
-                             (kind: Property(Status(InputBuffer())), style: (fg: "#aecae4")),
+                             (kind: Property(Status(InputBuffer())), style: (fg: "#e9be9a")),
                          ], align: Left))
              ),
             ]),
         "tab_bar_right": Split(direction: Horizontal, panes: [
                  (size: "100%", pane: Pane(Property(content: [
-                                 (kind: Transform(Replace(content: (kind: Property(Status(Partition)), style: (fg: "#aecae4")), replacements: [
+                                 (kind: Transform(Replace(content: (kind: Property(Status(Partition)), style: (fg: "#e9be9a")), replacements: [
                                      (match:  "default", replace: (kind: Group([(kind: Text(""))]))),
                                    ]))),
                                  (kind: Text(" ")),
                                  (kind: Text(" 󱡬"), style: (modifiers: "Bold")),
-                                 (kind: Property(Status(Volume)), style: (fg: "#aecae4")),
+                                 (kind: Property(Status(Volume)), style: (fg: "#e9be9a")),
                                  (kind: Text("% "), style: (modifiers: "Bold"))
                              ], align: Right))
                  ),
@@ -204,9 +204,9 @@
             panes: [
                (size: "100%", pane: Pane(Property(content: [
                                (kind: Text("[ "),style: (modifiers: "Bold")),
-                               (kind: Property(Status(Elapsed)),style: (fg: "#aecae4")),
+                               (kind: Property(Status(Elapsed)),style: (fg: "#e9be9a")),
                                (kind: Text(" / "),style: (modifiers: "Bold")),
-                               (kind: Property(Status(Duration)),style: (fg: "#aecae4")),
+                               (kind: Property(Status(Duration)),style: (fg: "#e9be9a")),
                                (kind: Text(" 󱦟"),style: (modifiers: "Bold")),
                                (kind: Text(" ]"),style: (modifiers: "Bold")),
                            ], align: Left))
@@ -245,8 +245,8 @@
                                          on_style: (modifiers: "Bold"),
                                          off_style: (modifiers: "Bold"))))),
                          (kind: Text(" | "),style: (modifiers: "Bold")),
-                         (kind: Property(Status(Crossfade)),style: (fg: "#aecae4"),
-                          default: (kind: Text("󰴽"), style: (fg: "#aecae4"))),
+                         (kind: Property(Status(Crossfade)),style: (fg: "#e9be9a"),
+                          default: (kind: Text("󰴽"), style: (fg: "#e9be9a"))),
                          (kind: Text(" | "),style: (modifiers: "Bold")),
                          (kind: Transform(Replace(content: (kind: Property(Status(InputMode()))), replacements: [
                                  (match:  "Normal", replace: (kind: Group([(kind: Text("N"),style: (modifiers: "Bold"))]))),
@@ -261,11 +261,11 @@
             panes: [
                 (size: "100%", pane: Pane(Property(content: [
                                 (kind: Text("[ "),style: (modifiers: "Bold")),
-                                (kind: Property(Song(Bits())),default: (kind: Text(" "), style: (fg: "#aecae4")), style: (fg: "#aecae4")),
-                                (kind: Text(" bit"),style: (fg: "#aecae4")),
+                                (kind: Property(Song(Bits())),default: (kind: Text(" "), style: (fg: "#e9be9a")), style: (fg: "#e9be9a")),
+                                (kind: Text(" bit"),style: (fg: "#e9be9a")),
                                 (kind: Text(" | "),style: (modifiers: "Bold")),
-                                (kind: Property(Status(Bitrate)),default: (kind: Text(" "), style: (fg: "#aecae4")),style: (fg: "#aecae4")),
-                                (kind: Text(" kbps"),style: (fg: "#aecae4")),
+                                (kind: Property(Status(Bitrate)),default: (kind: Text(" "), style: (fg: "#e9be9a")),style: (fg: "#e9be9a")),
+                                (kind: Text(" kbps"),style: (fg: "#e9be9a")),
                                 (kind: Text(" ]"),style: (modifiers: "Bold"))
                             ], align: Left))
                 ),
@@ -276,17 +276,17 @@
             panes: [
                  (size: "100%", pane: Pane(Property(content: [
                                  (kind: Transform(Replace(content:
-                                     (kind: Property(Song(Artist)), style: (fg: "#aecae4"),
-                                         default: (kind: Text("Unknown Artist"), style: (fg: "#aecae4"))),
+                                     (kind: Property(Song(Artist)), style: (fg: "#e9be9a"),
+                                         default: (kind: Text("Unknown Artist"), style: (fg: "#e9be9a"))),
                                    replacements: [
-                                     (match:  "", replace: (kind: Group([(kind: Text("Unknown Artist"), style: (fg: "#aecae4"))]))),
+                                     (match:  "", replace: (kind: Group([(kind: Text("Unknown Artist"), style: (fg: "#e9be9a"))]))),
                                    ]))),
-                                 (kind: Text(" - "), style: (fg: "#aecae4")),
+                                 (kind: Text(" - "), style: (fg: "#e9be9a")),
                                  (kind: Transform(Replace(content:
-                                    (kind: Property(Song(Album)),style: (fg: "#aecae4"),
-                                        default: (kind: Text("Unknown Album"), style: (fg: "#aecae4"))),
+                                    (kind: Property(Song(Album)),style: (fg: "#e9be9a"),
+                                        default: (kind: Text("Unknown Album"), style: (fg: "#e9be9a"))),
                                    replacements: [
-                                     (match:  "", replace: (kind: Group([(kind: Text("Unknown Album"), style: (fg: "#aecae4"))]))),
+                                     (match:  "", replace: (kind: Group([(kind: Text("Unknown Album"), style: (fg: "#e9be9a"))]))),
                                    ]))),
                              ], align: Center, scroll_speed: 6))
                  ),
@@ -297,9 +297,9 @@
             panes: [
                  (size: "100%", pane: Pane(Property(content: [
                                  (kind: Text("[ "),style: (modifiers: "Bold")),
-                                 (kind: Property(Status(QueueTimeRemaining(separator: " "))),style: (fg: "#aecae4")),
+                                 (kind: Property(Status(QueueTimeRemaining(separator: " "))),style: (fg: "#e9be9a")),
                                  (kind: Text(" / "),style: (modifiers: "Bold")),
-                                 (kind: Property(Status(QueueTimeTotal(separator: " "))),style: (fg: "#aecae4")),
+                                 (kind: Property(Status(QueueTimeTotal(separator: " "))),style: (fg: "#e9be9a")),
                                  (kind: Text(" 󱎫"),style: (modifiers: "Bold")),
                              ], align: Right))
                  ),
@@ -310,13 +310,13 @@
             panes: [
                   (size: "100%", pane: Pane(Property(content: [
                                   (kind: Text("[ "),style: (modifiers: "Bold")),
-                                  (kind: Property(Song(SampleRate())),default: (kind: Text(" "), style: (fg: "#aecae4")), style: (fg: "#aecae4")),
-                                  (kind: Text(" Hz"),style: (fg: "#aecae4")),
+                                  (kind: Property(Song(SampleRate())),default: (kind: Text(" "), style: (fg: "#e9be9a")), style: (fg: "#e9be9a")),
+                                  (kind: Text(" Hz"),style: (fg: "#e9be9a")),
                                   (kind: Text(" | "),style: (modifiers: "Bold")),
-                                  (kind: Property(Song(Position)), style: (fg: "#aecae4"),
-                                      default: (kind: Text("0"), style: (fg: "#aecae4"))),
+                                  (kind: Property(Song(Position)), style: (fg: "#e9be9a"),
+                                      default: (kind: Text("0"), style: (fg: "#e9be9a"))),
                                   (kind: Text(" / "),style: (modifiers: "Bold")),
-                                  (kind: Property(Status(QueueLength())),style: (fg: "#aecae4")),
+                                  (kind: Property(Status(QueueLength())),style: (fg: "#e9be9a")),
                                   (kind: Text(" 󰴍"),style: (modifiers: "Bold")),
                                   (kind: Text(" ]"),style: (modifiers: "Bold"))
                               ], align: Left))
@@ -339,31 +339,31 @@
                    (size: "100%", pane: Pane(Property(content: [
                                    (kind: Text("[ "),style: (modifiers: "Bold")),
                                    (kind: Transform(Replace(content:
-                                       (kind: Property(Song(Other("date"))),style: (fg: "#aecae4"),
-                                           default: (kind: Text("Unknown Date"), style: (fg: "#aecae4"))),
+                                       (kind: Property(Song(Other("date"))),style: (fg: "#e9be9a"),
+                                           default: (kind: Text("Unknown Date"), style: (fg: "#e9be9a"))),
                                    replacements: [
-                                     (match:  "", replace: (kind: Group([(kind: Text("Unknown Date"), style: (fg: "#aecae4"))]))),
+                                     (match:  "", replace: (kind: Group([(kind: Text("Unknown Date"), style: (fg: "#e9be9a"))]))),
                                    ]))),
                                    (kind: Text(" | "),style: (modifiers: "Bold")),
                                    (kind: Transform(Replace(content:
-                                       (kind: Property(Song(Track)),style: (fg: "#aecae4"),
-                                           default: (kind: Text("0"), style: (fg: "#aecae4"))),
+                                       (kind: Property(Song(Track)),style: (fg: "#e9be9a"),
+                                           default: (kind: Text("0"), style: (fg: "#e9be9a"))),
                                    replacements: [
-                                     (match:  "", replace: (kind: Group([(kind: Text("0"), style: (fg: "#aecae4"))]))),
+                                     (match:  "", replace: (kind: Group([(kind: Text("0"), style: (fg: "#e9be9a"))]))),
                                    ]))),
                                    (kind: Text(" / "),style: (modifiers: "Bold")),
                                    (kind: Transform(Replace(content:
-                                       (kind: Property(Song(Disc)),style: (fg: "#aecae4"),
-                                           default: (kind: Text("0"), style: (fg: "#aecae4"))),
+                                       (kind: Property(Song(Disc)),style: (fg: "#e9be9a"),
+                                           default: (kind: Text("0"), style: (fg: "#e9be9a"))),
                                    replacements: [
-                                     (match:  "", replace: (kind: Group([(kind: Text("0"), style: (fg: "#aecae4"))]))),
+                                     (match:  "", replace: (kind: Group([(kind: Text("0"), style: (fg: "#e9be9a"))]))),
                                    ]))),
                                    (kind: Text(" 󰥠 | "),style: (modifiers: "Bold")),
                                    (kind: Transform(Replace(content:
-                                       (kind: Property(Song(Other("genre"))),style: (fg: "#aecae4"),
-                                           default: (kind: Text("Unknown Genre"), style: (fg: "#aecae4"))),
+                                       (kind: Property(Song(Other("genre"))),style: (fg: "#e9be9a"),
+                                           default: (kind: Text("Unknown Genre"), style: (fg: "#e9be9a"))),
                                    replacements: [
-                                     (match:  "", replace: (kind: Group([(kind: Text("Unknown Genre"), style: (fg: "#aecae4"))]))),
+                                     (match:  "", replace: (kind: Group([(kind: Text("Unknown Genre"), style: (fg: "#e9be9a"))]))),
                                    ]))),
                                ], align: Right))
                    ),
@@ -389,9 +389,9 @@
         ),
     },
     cava: (bar_symbols: ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'], bar_width: 1, bar_spacing: 1, bg_color: None, bar_color: Gradient({
-            0: "#4497d2",
-            50: "#90cdff",
-            100: "#000000",
+            0: "#844a03",
+            50: "#ffb876",
+            100: "#ffffff",
         })),
     lyrics:(timestamp: false, alignment: Center),
     border_symbol_sets: {

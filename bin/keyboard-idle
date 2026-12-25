@@ -9,12 +9,11 @@ State file (one file): $XDG_RUNTIME_DIR/cozy-keyboard-backlight.state
   reason=auto|lock|manual|restored
 
 Rules:
-- Auto-off after idle timeout (default 30s, COZY_KEYBOARD_IDLE_TIMEOUT) only at
-  night (17:30-08:00 local time). Daytime keeps the backlight on.
+- Auto-off after idle timeout (default 7s, COZY_KEYBOARD_IDLE_TIMEOUT) any time
+  of day (day and night), including while locked.
 - Restore on next key press whenever off (any battery/power, any off reason
   including manual, and also while locked for credential entry).
-- Auto-off also applies while locked; lock/suspend state is still coordinated
-  via the state file.
+- Lock/suspend state is still coordinated via the state file.
 - Never save level 0 over a good saved level.
 """
 
@@ -31,18 +30,15 @@ import time
 from pathlib import Path
 
 def _read_idle_timeout():
-    raw = os.environ.get("COZY_KEYBOARD_IDLE_TIMEOUT", "30").strip()
+    raw = os.environ.get("COZY_KEYBOARD_IDLE_TIMEOUT", "7").strip()
     try:
         value = int(raw)
     except ValueError:
-        return 30
-    return value if value > 0 else 30
+        return 7
+    return value if value > 0 else 7
 
 
 IDLE_TIMEOUT = _read_idle_timeout()
-NIGHT_START_HOUR = 17
-NIGHT_START_MINUTE = 30
-NIGHT_END_HOUR = 8
 KEYBOARD_MAX_KEYCODE = 0x110  # < 272 = keyboard keys
 INPUT_EVENT = struct.Struct("@llHHi")  # 24 bytes on x86_64
 INPUT_EVENT_SIZE = INPUT_EVENT.size
@@ -134,15 +130,6 @@ def is_locked():
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     ).returncode == 0
-
-
-def is_night(now=None):
-    """Night window: 17:30:00 local time through 07:59:59 (before 08:00)."""
-    lt = time.localtime(now)
-    minutes = lt.tm_hour * 60 + lt.tm_min
-    start = NIGHT_START_HOUR * 60 + NIGHT_START_MINUTE
-    end = NIGHT_END_HOUR * 60
-    return minutes >= start or minutes < end
 
 
 def allow_auto_restore():
@@ -250,11 +237,11 @@ def main():
 
     while running:
         # Block until an input event or the next deadline.
-        # Never use timeout=0: when idle already elapsed (light off, or on but
-        # locked/daytime) a zero timeout would busy-spin.
+        # Never use timeout=0: when idle already elapsed (light off) a zero
+        # timeout would busy-spin.
         now = time.monotonic()
         remaining = IDLE_TIMEOUT - (now - last_activity)
-        if level > 0 and is_night() and remaining > 0:
+        if level > 0 and remaining > 0:
             timeout = min(remaining, 1.0)
         else:
             timeout = 1.0
@@ -311,11 +298,7 @@ def main():
                         write_state(saved, "manual")
                 level = current
 
-        if (
-            is_night()
-            and (time.monotonic() - last_activity) >= IDLE_TIMEOUT
-            and level > 0
-        ):
+        if (time.monotonic() - last_activity) >= IDLE_TIMEOUT and level > 0:
             saved, _reason = read_state()
             if not isinstance(saved, int) or saved < 1:
                 saved = level
